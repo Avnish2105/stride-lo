@@ -17,7 +17,9 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 
 ## Remaining (needs the robot / Orin)
 
-1. Orin timing (median ≤ 25 ms, p99 ≤ 50 ms; x86 laptop: 10.3 / 19.0 ms), `orin_setup.sh`.
+1. Orin: done on sim data (2026-11-27 / 2026-12-02, results log): synthetic + replay + live
+   node timing, full lo_core/lo_synth tests. Left: isolcpus + SCHED_FIFO (optional), a real
+   STRIDE arm64 image once the Orin has >= 15 GB free, and timing on real Mid-360 scans.
 2. Real Mid-360 bags with ground truth: `time_offset.py` for `imu.time_offset` (the sim value
    −2.25 ms is the emulated driver latency, I34), then κ / floor / λ_min per TUNING.md (I32).
 3. Integration into a real backend (e.g. `factor_graph_estimator`) is done in that repo by its
@@ -100,5 +102,52 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
   rebuild 42 s (95 % ccache hits); no-op build < 1 s. Build/test console output 430/1070 →
   ~20/30 lines. CLAUDE.md rewritten (container environment, on-demand docs, long-job rules);
   `docs/ARCHITECTURE.md` expanded into the entry-point mental model.
+
+- **Orin, session 1** (2026-11-27). AGX Orin, L4T R39.2, Ubuntu 24.04, gcc 13.3, MAXN +
+  `orin_setup.sh` (jetson_clocks, `performance` governor). Native build of small_gicp + lo_core +
+  lo_synth only (no ROS/GTSAM, ~70 s). `lo_synth_run`, 2 threads pinned to cores 6,7 (x86
+  laptop, same commit, cores 2,3, in brackets):
+
+  | scenario | t_med ms | t_p99 ms | t_max ms | RPE | false accepts |
+  |---|---|---|---|---|---|
+  | room | 7.3 (5.5) | 10.2 (8.9) | 10.8 (13.2) | 0.074 % (0.097) | 0 |
+  | warehouse | 13.6 (8.7) | 17.2 (12.3) | 17.6 (14.8) | 0.068 % (0.072) | 0 |
+  | crowd | 7.8 (5.7) | 15.2 (11.4) | 19.4 (15.4) | 0.101 % (0.093) | 0 |
+  | turn180 | 5.0 (4.4) | 7.1 (6.8) | 7.3 (8.0) | 0.067 % (0.062) | 0 |
+  | stairs | 6.2 (5.0) | 7.8 (7.8) | 8.4 (9.7) | 0.085 % (0.083) | 0 |
+
+  Worst case is 13.6 / 17.2 ms, against the 25 / 50 ms budget. lo_core unit tests 30/30 pass. The 13
+  synthetic fault-suite cases that ran before the 180 s limit pass (the last 2 did not run).
+  arm64 and x86 outputs differ slightly (accept counts, RPE), so determinism holds per
+  machine and is not claimed across architectures. **Open:** the allocation test fails on
+  arm64 with 8 allocations inside `Pipeline::process` after warm-up.
+- **Orin, session 2** (2026-12-02). The 8 arm64 allocations came from `PointCovariance`: the
+  kd-tree `indices`/`nodes` (patch 0003 rebuild) grew whenever a scan had more points than
+  any warm-up scan. x86 never hit that size in the test window. They are now reserved from
+  `limits.max_registration_points` at construction (I41). Allocation test 0 on both.
+  Orin: lo_core 31/31, lo_synth 15/15 (determinism + all 13 fault cases, 198 s). x86 room
+  output unchanged (acc 1353, RPE 0.097 %, NEES 1.64): memory reservation only, no
+  algorithm change.
+
+- **Orin, session 3** (2026-12-02). Sim bags recreated with `scripts/record_sim_batch.sh`
+  (lo_sim headless, 7 scenarios, 7/7 verified, 2.6 GB in `data/sim_bags/`; the GPS-denied bags
+  are not on this host). The Orin had 9.9 GB free (GPS-denied image 21 GB), too little for the
+  STRIDE image. lo_ros + lo_tools were built in a throwaway `--rm` container of the existing
+  `quadruped-ros-jazzy:dev` image (image unchanged), with Livox-SDK2/driver at the Dockerfile's
+  pinned commits and no GTSAM (4 min). `lo_replay`, 2 threads pinned to cores 6,7 (x86 in
+  brackets):
+
+  | bag | t_med ms | t_p99 ms | RPE | NEES | false accepts | availability |
+  |---|---|---|---|---|---|---|
+  | room | 7.5 (4.3) | 11.4 (7.2) | 0.092 % (same) | 1.44 (same) | 0 | 0.991 |
+  | crowd | 7.3 (4.4) | 14.2 (8.2) | 0.097 % (same) | 1.47 (same) | 0 | 0.977 |
+
+  Live `lo_node` (overlap mode, supervisor, `ros2 bag play --clock`, unpinned) on room:
+  `/diagnostics` median 7.7 ms, p99 11.7 ms, max 13.3 ms, 0 dropped scans, TRACKING, 0 clock
+  faults. The supervisor retried configure until `/tf_static` arrived, as designed.
+  Determinism: the first Orin replay hashed differently from later ones although every
+  factor and pose was equal. The cause was uninitialised CDR padding bytes in the replay hash
+  (I42), not STRIDE. Fixed: 3/3 Orin runs and 2/2 x86 runs now give the same hash. Orin and
+  x86 hashes still differ (floating point across architectures). Counts and metrics are equal.
 
 The plan as approved on 2026-11-21 is kept verbatim in [history/APPROVED_PLAN.md](history/APPROVED_PLAN.md).
