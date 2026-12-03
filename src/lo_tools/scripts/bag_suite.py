@@ -3,7 +3,7 @@
 
   ros2 run lo_tools bag_suite.py OUT_DIR BAG [BAG ...] [--robot anymal_c] [--kappa 20]
         [--requests-from /estimator/odometry_keyframe | --requests-imu /livox/imu [--request-rate 10]]
-        [--config FILE] [--start S] [--duration S] [--set name=value ...] [--keep]
+        [--config FILE] [--start S] [--duration S] [--arrival bag|stamp] [--set name=value ...] [--keep]
 
 A BAG may be a bag directory or a directory holding attempt_*/bag. For every bag:
 lo_replay --out OUT_DIR/<name>, evaluate.py --json, and a row in OUT_DIR/SUITE.md and
@@ -110,6 +110,8 @@ def main():
     ap.add_argument('--request-latency', type=float, default=0.005,
                     help='requests arrive at stamp + this (a backend publishing NodeRequest at node '
                          'creation); < 0: at their bag receive time')
+    ap.add_argument('--arrival', choices=['bag', 'stamp'], default='bag',
+                    help='lo_replay --arrival: stamp for bags logged at the scan start stamp')
     ap.add_argument('--gt', default='/sim/raw/odom', help='ground truth topic (1 kHz in the GPS-denied bags)')
     ap.add_argument('--set', action='append', default=[])
     ap.add_argument('--keep', action='store_true')
@@ -129,6 +131,8 @@ def main():
             cmd += ['--requests-from', a.requests_from, '--request-latency', str(a.request_latency)]
         if a.config:
             cmd += ['--config', a.config]
+        if a.arrival != 'bag':
+            cmd += ['--arrival', a.arrival]
         if a.start:
             cmd += ['--start', str(a.start)]
         if a.duration:

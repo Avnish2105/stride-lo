@@ -225,3 +225,74 @@ def coverage(est, gt, max_gap_ns=200_000_000):
             lo, hi = max(int(a), t0), min(int(b), t1)
             covered += max(0, hi - lo)
     return covered / max(1, t1 - t0)
+
+
+# ---------------------------------------------------------------- sparse checkpoints
+
+def checkpoint_ate(est, points, max_gap_ns=200_000_000):
+    """Position error at surveyed checkpoints after one rigid alignment (Umeyama, no scale).
+
+    points: list of (t_ns, xyz, env). est is interpolated at each checkpoint time (checkpoints
+    outside the estimate or in a gap > max_gap_ns are skipped). Returns a dict: rmse/mean/max [m],
+    n, per-env RMSE, and drift_pct: the mean over consecutive checkpoint pairs of
+    |aligned est displacement - GT displacement| / est path length between them * 100.
+    """
+    m = []
+    for t, q, env in sorted(points, key=lambda p: p[0]):
+        T = est.at(t, max_gap_ns)
+        if T is not None:
+            m.append((int(t), T[:3, 3].copy(), np.asarray(q, dtype=float), env))
+    out = {'n': len(m), 'n_total': len(points)}
+    if len(m) < 3:
+        return {**out, 'rmse': float('nan'), 'mean': float('nan'), 'max': float('nan'), 'per_env': {},
+                'drift_pct': float('nan')}
+    P = np.array([p for _, p, _, _ in m])
+    Q = np.array([q for _, _, q, _ in m])
+    A = umeyama_se3(P, Q)
+    Pa = (A[:3, :3] @ P.T).T + A[:3, 3]
+    e = np.linalg.norm(Pa - Q, axis=1)
+    per_env = {}
+    for env in sorted({x[3] for x in m}):
+        sel = np.array([x[3] == env for x in m])
+        per_env[env] = {'rmse': float(np.sqrt(np.mean(e[sel] ** 2))), 'n': int(sel.sum())}
+    drift = []
+    for k in range(1, len(m)):
+        i0 = int(np.searchsorted(est.t, m[k - 1][0]))
+        i1 = int(np.searchsorted(est.t, m[k][0]))
+        seg = [m[k - 1][1]] + [est.T[j][:3, 3] for j in range(i0, i1)] + [m[k][1]]
+        L = sum(float(np.linalg.norm(b - a)) for a, b in zip(seg[:-1], seg[1:]))
+        if L > 1.0:
+            d = np.linalg.norm((Pa[k] - Pa[k - 1]) - (Q[k] - Q[k - 1]))
+            drift.append(float(d) / L * 100.0)
+    seg = segment_rmse(est, m)
+    return {**out, 'rmse': float(np.sqrt(np.mean(e ** 2))), 'mean': float(np.mean(e)), 'max': float(np.max(e)),
+            'per_env': per_env, 'drift_pct': float(np.mean(drift)) if drift else float('nan'),
+            **seg, 'errors': [(t, env, float(x)) for (t, _, _, env), x in zip(m, e)]}
+
+
+def segment_rmse(est, m):
+    """Checkpoint RMSE with one rigid fit per unbroken segment of the estimate.
+
+    The estimate is split where consecutive poses are further apart than
+    max(0.5 s, 5 x its median pose spacing) (dropouts, not keyframe spacing); segments with fewer
+    than 3 checkpoints are left out. m: [(t_ns, est_xyz, gt_xyz, env)] sorted by time.
+    Returns seg_rmse [m], seg_n (checkpoints used), seg_count (segments used), breaks."""
+    t = est.t
+    dt = np.diff(t)
+    thr = max(500_000_000, 5 * int(np.median(dt))) if len(dt) else 0
+    cuts = t[1:][dt > thr]                # a break lies just before each of these stamps
+    groups = {}
+    for x in m:
+        groups.setdefault(int(np.searchsorted(cuts, x[0], side='right')), []).append(x)
+    err = []
+    used = 0
+    for g in groups.values():
+        if len(g) < 3:
+            continue
+        P = np.array([x[1] for x in g])
+        Q = np.array([x[2] for x in g])
+        A = umeyama_se3(P, Q)
+        err.extend(np.linalg.norm((A[:3, :3] @ P.T).T + A[:3, 3] - Q, axis=1))
+        used += 1
+    return {'seg_rmse': float(np.sqrt(np.mean(np.square(err)))) if err else float('nan'),
+            'seg_n': len(err), 'seg_count': used, 'breaks': int(len(cuts))}

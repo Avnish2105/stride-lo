@@ -5,6 +5,9 @@
 //       [--config extra.yaml]... [--set name=value]...
 //       [--requests-from /estimator/odometry_keyframe | --requests-imu /imu/data [--request-rate 10]]
 //       [--start S] [--duration S] [--arrival bag|stamp] [--verbose]
+// --arrival bag (default): message arrival = bag receive time; a scan is processed when the next
+// one arrives. --arrival stamp: arrival = sensor stamps, a scan arrives at its last point and is
+// processed once the IMU covers it (a following scan waits for that, for at most one scan).
 //
 // Output bag (MCAP): /stride_lo/factor, /stride_lo/odometry, /stride_lo/node_request (requests
 // that were fed) and copies of /tf_static, the ground truth and FAST-LIO topics for evaluate.py.
@@ -298,6 +301,16 @@ int main(int argc, char ** argv)
       pending.reset();
     };
 
+  struct Held {livox_ros_driver2::msg::CustomMsg msg; lo::TimeNs end; lo::TimeNs arrival;};
+  std::optional<Held> queued;   // --arrival stamp: the scan after `pending`
+  auto promote = [&]() {
+      if (pending || !queued) {return;}
+      pending = std::move(queued->msg);
+      pending_end = queued->end;
+      pending_arrival = queued->arrival;
+      queued.reset();
+    };
+
   auto inject_until = [&](lo::TimeNs now) {
       while (next_injected < request_stamps.size() &&
         lo_ros::toNs(request_stamps[next_injected]) + request_latency <= now)
@@ -329,11 +342,23 @@ int main(int argc, char ** argv)
       if (t_first < 0) {t_first = t0;}
       if (lo::toSec(t0 - t_first) < a.start) {continue;}
       if (a.duration > 0 && lo::toSec(t0 - t_first) > a.start + a.duration) {break;}
-      process_pending();   // a newer scan arrived: the previous one goes now (IMU gap if any)
       std::uint32_t max_off = 0;
       for (const auto & p : msg.points) {max_off = std::max(max_off, p.offset_time);}
-      pending_end = t0 + static_cast<lo::TimeNs>(max_off);
-      pending_arrival = (a.arrival == "stamp") ? pending_end : recv;
+      const lo::TimeNs end = t0 + static_cast<lo::TimeNs>(max_off);
+      const lo::TimeNs arr = (a.arrival == "stamp") ? end : recv;
+      if (a.arrival == "stamp" && pending) {
+        // Bags logged at the scan START stamp (e.g. rosbags-converted ROS 1 bags) hold the next
+        // scan before the IMU that covers this one: wait for the IMU, at most one scan (I42).
+        if (queued) {
+          process_pending();
+          promote();
+        }
+        queued = Held{std::move(msg), end, arr};
+        continue;
+      }
+      process_pending();   // a newer scan arrived: the previous one goes now (IMU gap if any)
+      pending_end = end;
+      pending_arrival = arr;
       pending = std::move(msg);
       continue;
     }
@@ -379,8 +404,13 @@ int main(int argc, char ** argv)
       ++requests_fed;
     }
     // the pending scan goes as soon as the IMU covers it
-    if (pending && pipeline.coverage(pending_end) == lo::Pipeline::Coverage::READY) {process_pending();}
+    while (pending && pipeline.coverage(pending_end) == lo::Pipeline::Coverage::READY) {
+      process_pending();
+      promote();
+    }
   }
+  process_pending();
+  promote();
   process_pending();
   if (inject_requests) {inject_until(std::numeric_limits<lo::TimeNs>::max() / 2);}
   writer.close();

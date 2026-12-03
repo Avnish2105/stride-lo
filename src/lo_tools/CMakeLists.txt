@@ -42,6 +42,7 @@ install(PROGRAMS
   scripts/to_tum.py
   scripts/trajmath.py
   scripts/benchmark.py
+  scripts/rtk_slam_eval.py
   scripts/stride_launcher.py
   DESTINATION lib/${PROJECT_NAME})
 

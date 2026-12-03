@@ -1,4 +1,4 @@
-"""trajmath: TUM round trip, ATE invariance to a rigid offset, RPE of a known drift."""
+"""trajmath: TUM round trip, ATE invariance to a rigid offset, RPE of a known drift, checkpoints."""
 import math
 import os
 import sys
@@ -6,7 +6,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'scripts'))
-from trajmath import R_to_quat, Trajectory, ate, coverage, quat_to_R, read_tum, rpe, write_tum  # noqa: E402
+from trajmath import R_to_quat, Trajectory, ate, checkpoint_ate, coverage, quat_to_R, read_tum, rpe, write_tum  # noqa: E402
 
 
 def rotz(a):
@@ -59,3 +59,42 @@ def test_rpe_sees_scale_drift():
     gt, est = loop(), loop(scale=1.01)
     t, _, n, _, _ = rpe(est, gt, 10.0)
     assert n > 0 and abs(t - 1.0) < 0.05   # 1 % scale error -> ~1 % RPE
+
+
+def test_checkpoint_ate_rigid_offset_and_error():
+    gt = loop()
+    off = np.eye(4)
+    off[:3, :3] = rotz(-1.1)
+    off[:3, 3] = [500000.0, 5400000.0, 300.0]   # UTM-like magnitudes
+    # checkpoints between est samples (interpolated), every 40 poses
+    pts = [(int(gt.t[k]) + 50_000_000, (off @ gt.at(int(gt.t[k]) + 50_000_000))[:3, 3],
+            'indoor' if k < 200 else 'outdoor') for k in range(0, 399, 40)]
+    r = checkpoint_ate(gt, pts)
+    assert r['n'] == len(pts) and r['rmse'] < 1e-6 and r['drift_pct'] < 1e-6
+    assert set(r['per_env']) == {'indoor', 'outdoor'}
+    # 0.1 m error on one of 10 checkpoints -> rmse ~ 0.1 * sqrt(1/10) * (1 - 1/10) after the fit
+    t0, q0, env0 = pts[3]
+    pts[3] = (t0, q0 + np.array([0.0, 0.0, 0.1]), env0)
+    r = checkpoint_ate(gt, pts)
+    assert 0.02 < r['rmse'] < 0.04 and r['max'] < 0.1
+    # a checkpoint outside the estimate is skipped
+    r = checkpoint_ate(gt, pts + [(int(gt.t[-1]) + 10**9, q0, 'outdoor')])
+    assert r['n'] == len(pts) and r['n_total'] == len(pts) + 1
+
+
+def test_checkpoint_segments_split_at_dropouts():
+    gt = loop()
+    # estimate: a 2 s dropout in the middle, and a 1 m jump across it
+    keep = [k for k in range(len(gt)) if not 180 <= k < 200]
+    est = Trajectory([gt.t[k] for k in keep],
+                     [gt.T[k] if k < 200 else _shift(gt.T[k], 1.0) for k in keep])
+    pts = [(int(gt.t[k]), gt.T[k][:3, 3], 'outdoor') for k in range(0, 399, 20) if not 180 <= k < 200]
+    r = checkpoint_ate(est, pts, max_gap_ns=3_000_000_000)
+    assert r['breaks'] == 1 and r['seg_count'] == 2 and r['seg_n'] == len(pts)
+    assert r['rmse'] > 0.2 and r['seg_rmse'] < 1e-6
+
+
+def _shift(T, dx):
+    S = T.copy()
+    S[0, 3] += dx
+    return S
