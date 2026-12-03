@@ -262,13 +262,18 @@ int main(int argc, char ** argv)
   lo::TimeNs t_first = -1, next_request = -1;
   const lo::TimeNs req_period = lo::fromSec(1.0 / a.request_rate);
   rclcpp::Serialization<lo_msgs::msg::LoFactor> ser_factor;
+  // The CDR serializer skips alignment padding without writing it, so a fresh buffer hashes
+  // whatever the allocator returned (seen on the Orin: same values, different hash, I42).
+  // Serialize into one reused buffer that is zeroed first, so padding is always 0.
+  rclcpp::SerializedMessage sm(4096);
   const auto wall0 = std::chrono::steady_clock::now();
 
   auto write_factors = [&](const lo::FactorList & list) {
       for (const lo::FactorOut & f : list) {
         const auto m = lo_ros::toMsg(f);
         writer.write(m, "/stride_lo/factor", rclcpp::Time(f.t_j, RCL_ROS_TIME));
-        rclcpp::SerializedMessage sm;
+        auto & raw_sm = sm.get_rcl_serialized_message();
+        std::memset(raw_sm.buffer, 0, raw_sm.buffer_capacity);
         ser_factor.serialize_message(&m, &sm);
         out_hash = fnv(out_hash, sm.get_rcl_serialized_message().buffer, sm.size());
         ++factors;
