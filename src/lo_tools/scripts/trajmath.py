@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""ROS-free trajectory math shared by evaluate.py, time_offset.py and benchmark.py.
+
+SE(3) as 4x4 numpy arrays; tangent vectors rotation first [omega; rho] (GTSAM Pose3 order).
+Time stamps are int64 nanoseconds. TUM files: `t x y z qx qy qz qw`, t in seconds.
+"""
+import math
+
+import numpy as np
+
+
+# ---------------------------------------------------------------- SE(3), rotation first
+def quat_to_R(x, y, z, w):
+    n = math.sqrt(x * x + y * y + z * z + w * w)
+    x, y, z, w = x / n, y / n, z / n, w / n
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def pose_to_T(p):
+    T = np.eye(4)
+    T[:3, :3] = quat_to_R(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w)
+    T[:3, 3] = [p.position.x, p.position.y, p.position.z]
+    return T
+
+
+def so3_log(R):
+    c = max(-1.0, min(1.0, (np.trace(R) - 1.0) / 2.0))
+    th = math.acos(c)
+    w = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+    if th < 1e-9:
+        return 0.5 * w
+    if math.pi - th < 1e-6:   # near pi: use the symmetric part
+        A = (R + np.eye(3)) / 2.0
+        k = int(np.argmax(np.diag(A)))
+        v = A[:, k] / math.sqrt(max(A[k, k], 1e-12))
+        return th * v
+    return th / (2.0 * math.sin(th)) * w
+
+
+def skew(v):
+    return np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+
+
+def se3_log(T):
+    """Rotation-first tangent [omega; rho] (GTSAM Pose3::Logmap)."""
+    w = so3_log(T[:3, :3])
+    th = np.linalg.norm(w)
+    W = skew(w)
+    if th < 1e-9:
+        Vinv = np.eye(3) - 0.5 * W
+    else:
+        Vinv = np.eye(3) - 0.5 * W + (1.0 / th ** 2) * (1 - (th * math.sin(th)) / (2 * (1 - math.cos(th)))) * W @ W
+    return np.concatenate([w, Vinv @ T[:3, 3]])
+
+
+def inv(T):
+    Ti = np.eye(4)
+    Ti[:3, :3] = T[:3, :3].T
+    Ti[:3, 3] = -T[:3, :3].T @ T[:3, 3]
+    return Ti
+
+
+def slerp_R(R0, R1, a):
+    w = so3_log(R0.T @ R1)
+    th = np.linalg.norm(w)
+    if th < 1e-12:
+        return R0
+    k = w / th
+    K = skew(k)
+    t = a * th
+    return R0 @ (np.eye(3) + math.sin(t) * K + (1 - math.cos(t)) * K @ K)
+
+
+class Trajectory:
+    def __init__(self, stamps, poses):
+        order = np.argsort(stamps)
+        self.t = np.asarray(stamps, dtype=np.int64)[order]
+        self.T = [poses[i] for i in order]
+
+    def __len__(self):
+        return len(self.t)
+
+    def at(self, t, max_gap_ns=200_000_000):
+        i = int(np.searchsorted(self.t, t))
+        if i < len(self.t) and self.t[i] == t:
+            return self.T[i]
+        if i == 0 or i >= len(self.t):
+            return None
+        t0, t1 = self.t[i - 1], self.t[i]
+        if t1 - t0 > max_gap_ns:
+            return None
+        a = (t - t0) / (t1 - t0)
+        T = np.eye(4)
+        T[:3, :3] = slerp_R(self.T[i - 1][:3, :3], self.T[i][:3, :3], a)
+        T[:3, 3] = (1 - a) * self.T[i - 1][:3, 3] + a * self.T[i][:3, 3]
+        return T
+
+
+def path_length(traj):
+    return sum(float(np.linalg.norm(traj.T[k][:3, 3] - traj.T[k - 1][:3, 3])) for k in range(1, len(traj)))
+
+
+def rpe(lo, gt, segment, chain_of=None):
+    """Relative translation error [%] and rotation error [deg/m] over GT segments of `segment`
+    metres (one every 5 poses): (mean trans, mean rot, count, per-segment trans list, rot list)."""
+    pairs = [(t, T, gt.at(t)) for t, T in zip(lo.t, lo.T)]
+    pairs = [(t, T, G) for t, T, G in pairs if G is not None]
+    if len(pairs) < 2:
+        return float('nan'), float('nan'), 0, [], []
+    dist = [0.0]
+    for k in range(1, len(pairs)):
+        dist.append(dist[-1] + float(np.linalg.norm(pairs[k][2][:3, 3] - pairs[k - 1][2][:3, 3])))
+    et, er = [], []
+    j = 0
+    for i in range(0, len(pairs), 5):
+        j = max(j, i)
+        while j < len(pairs) and dist[j] - dist[i] < segment:
+            j += 1
+        if j >= len(pairs):
+            break
+        if chain_of is not None and chain_of(pairs[i][0]) != chain_of(pairs[j][0]):
+            continue
+        d_gt = inv(pairs[i][2]) @ pairs[j][2]
+        d_lo = inv(pairs[i][1]) @ pairs[j][1]
+        e = inv(d_gt) @ d_lo
+        L = dist[j] - dist[i]
+        et.append(float(np.linalg.norm(e[:3, 3]) / L * 100.0))
+        er.append(float(math.degrees(np.linalg.norm(so3_log(e[:3, :3]))) / L))
+    if not et:
+        return float('nan'), float('nan'), 0, [], []
+    return float(np.mean(et)), float(np.mean(er)), len(et), et, er
+
+
+# ---------------------------------------------------------------- TUM files, ATE
+def R_to_quat(R):
+    """Rotation matrix -> (x, y, z, w), w >= 0."""
+    tr = np.trace(R)
+    if tr > 0:
+        s = 2.0 * math.sqrt(tr + 1.0)
+        q = [(R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s, 0.25 * s]
+    else:
+        i = int(np.argmax(np.diag(R)))
+        j, k = (i + 1) % 3, (i + 2) % 3
+        s = 2.0 * math.sqrt(max(1.0 + R[i, i] - R[j, j] - R[k, k], 1e-12))
+        q = [0.0, 0.0, 0.0, (R[k, j] - R[j, k]) / s]
+        q[i] = 0.25 * s
+        q[j] = (R[j, i] + R[i, j]) / s
+        q[k] = (R[k, i] + R[i, k]) / s
+    q = np.array(q)
+    q /= np.linalg.norm(q)
+    return q if q[3] >= 0 else -q
+
+
+def read_tum(path):
+    """TUM file -> Trajectory (comment lines '#' and blank lines skipped)."""
+    stamps, poses = [], []
+    with open(path) as f:
+        for line in f:
+            s = line.strip()
+            if not s or s.startswith('#'):
+                continue
+            v = s.replace(',', ' ').split()
+            if len(v) < 8:
+                continue
+            t, x, y, z, qx, qy, qz, qw = (float(u) for u in v[:8])
+            T = np.eye(4)
+            T[:3, :3] = quat_to_R(qx, qy, qz, qw)
+            T[:3, 3] = [x, y, z]
+            stamps.append(int(round(t * 1e9)))
+            poses.append(T)
+    return Trajectory(stamps, poses)
+
+
+def write_tum(path, traj):
+    with open(path, 'w') as f:
+        f.write('# timestamp x y z qx qy qz qw\n')
+        for t, T in zip(traj.t, traj.T):
+            q = R_to_quat(T[:3, :3])
+            p = T[:3, 3]
+            f.write(f'{int(t) // 1_000_000_000}.{int(t) % 1_000_000_000:09d} {p[0]:.6f} {p[1]:.6f} {p[2]:.6f} '
+                    f'{q[0]:.9f} {q[1]:.9f} {q[2]:.9f} {q[3]:.9f}\n')
+
+
+def umeyama_se3(P, Q):
+    """Rigid (no scale) T minimising sum |Q_k - T P_k|^2; P, Q are N x 3."""
+    mp, mq = P.mean(axis=0), Q.mean(axis=0)
+    H = (P - mp).T @ (Q - mq)
+    U, _, Vt = np.linalg.svd(H)
+    D = np.eye(3)
+    D[2, 2] = np.sign(np.linalg.det(Vt.T @ U.T))
+    R = Vt.T @ D @ U.T
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = mq - R @ mp
+    return T
+
+
+def ate(est, gt):
+    """Absolute trajectory error after rigid alignment over all matched poses.
+    Returns (rmse_m, mean_m, max_m, matched, rot_rmse_deg)."""
+    pairs = [(T, gt.at(t)) for t, T in zip(est.t, est.T)]
+    pairs = [(T, G) for T, G in pairs if G is not None]
+    if len(pairs) < 3:
+        return float('nan'), float('nan'), float('nan'), len(pairs), float('nan')
+    P = np.array([T[:3, 3] for T, _ in pairs])
+    Q = np.array([G[:3, 3] for _, G in pairs])
+    A = umeyama_se3(P, Q)
+    e = np.linalg.norm((A[:3, :3] @ P.T).T + A[:3, 3] - Q, axis=1)
+    er = [math.degrees(np.linalg.norm(so3_log(G[:3, :3].T @ A[:3, :3] @ T[:3, :3]))) for T, G in pairs]
+    return (float(np.sqrt(np.mean(e ** 2))), float(np.mean(e)), float(np.max(e)), len(pairs),
+            float(np.sqrt(np.mean(np.square(er)))))
+
+
+def coverage(est, gt, max_gap_ns=200_000_000):
+    """Fraction of the GT time span (est overlap) that has an estimate within max_gap_ns."""
+    if len(est) < 2 or len(gt) < 2:
+        return 0.0
+    t0, t1 = int(gt.t[0]), int(gt.t[-1])
+    covered = 0
+    for a, b in zip(est.t[:-1], est.t[1:]):
+        if b - a <= max_gap_ns:
+            lo, hi = max(int(a), t0), min(int(b), t1)
+            covered += max(0, hi - lo)
+    return covered / max(1, t1 - t0)

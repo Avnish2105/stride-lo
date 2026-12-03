@@ -20,6 +20,9 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 1. Orin timing (median ≤ 25 ms, p99 ≤ 50 ms; x86 laptop: 10.3 / 19.0 ms), `orin_setup.sh`.
 2. Real Mid-360 bags with ground truth: `time_offset.py` for `imu.time_offset` (the sim value
    −2.25 ms is the emulated driver latency, I34), then κ / floor / λ_min per TUNING.md (I32).
+   Stand-in: GrandTour (ANYmal D, Mid-360, 6-DoF GT). Tooling ready (2026-12-03): bag_suite
+   progress/ETA + `--requests-imu`/`--config`, `benchmark.py`/`to_tum.py`/`trajmath.py`,
+   [benchmarks/grandtour/](../benchmarks/grandtour/README.md). Waiting on dataset access.
 3. Integration into a real backend (e.g. `factor_graph_estimator`) is done in that repo by its
    owner, against [INTEGRATION.md](INTEGRATION.md); STRIDE is not a FAST-LIO drop-in (I40).
 4. PR #1 `feat/stride-lo` → `main` opened 2026-11-23 (https://github.com/Avnish2105/stride-lo/pull/1); merge is the owner's call.
