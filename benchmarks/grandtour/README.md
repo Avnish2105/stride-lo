@@ -87,8 +87,11 @@ is a factor with NEES > 40 (hard rule 2).
 | graph gate 0.5 + rot floor 0.1° (I45) | 479 | 3.58 | 0.910 | 137 | 2.76 | 0.907 | 5 |
 | + condition Σ terms + gyro 1° (I46) | 21 | 1.46 | 0.909 | 5 | 0.98 | 0.906 | 6 |
 | + request-time fix + standstill 2 mm (I48) | 11 | 1.44 | 0.930 | 3 | 0.97 | 0.907 | 5 |
+| + graph check 6 cm + gyro 0.8° (I49) | **3** | 1.40 | 0.930 | **1** | 0.96 | 0.907 | 5 |
 
 Most of the false accepts left after I46 were scans whose deskew silently lost the gyro (a request
-just past the scan end, I48). The rest are single scans registered 50–250 mm or ~1° off while GT
-and the robot estimator agree; a check against the graph odometry is the next candidate (I46). The price of the current Σ is conservatism: mean NEES
+just past the scan end, I48); the translation outliers are covered by the graph-odometry check
+(I49). **All 4 remaining false accepts are GT glitches**: GT disagrees with both STRIDE and the
+robot estimator, which agree (ROOT-1, TRIM-1 ×2, ARC-2; `fa_vs_bridge.py`), so 0 are attributable
+to STRIDE. The price of the current Σ is conservatism: mean NEES
 1–1.5 (ideal 6), i.e. the factors claim about 1.6–2.5× less precision than they have.

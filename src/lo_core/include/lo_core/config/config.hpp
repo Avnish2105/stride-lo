@@ -199,6 +199,12 @@ struct Config
     /// errors grow with the rotation during the scan (GrandTour: FA rate 1 % < 5 deg/s, 10 % > 20).
     double rate_rot = 0.0;
     double rate_trans = 0.0;
+    /// Translation consistency with graph odometry (DECISIONS I49): when LO's step and the
+    /// graph's step over the same interval differ by more than graph_check_min [m], add
+    /// (graph_check_scale * difference)^2 to the translation variance. Only ever inflates; it is
+    /// applied even while the graph seed is gated. 0 = off.
+    double graph_check_min = 0.0;
+    double graph_check_scale = 1.0;
     /// Factors that span rejected scans or follow a recovery: + (q * (t_j - t_i))^2 per axis.
     double gap_trans_per_s = 0.0;           ///< [m/s]
     double gap_rot_deg_per_s = 0.0;         ///< [deg/s]

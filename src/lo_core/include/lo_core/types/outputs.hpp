@@ -88,6 +88,7 @@ struct ScanResult
   double max_step_rot_deg{0};
   double gyro_dev_deg{-1};        ///< |LO vs gyro rotation| of the gyro check [deg] (debug; -1 not run, -2 IMU not covering)
   double gyro_dt{0};              ///< interval of the gyro check [s] (debug)
+  double graph_dev_m{-1};         ///< |LO step - graph step| [m] (debug; -1 not available)
   double imu_head_ms{0};          ///< newest IMU sample - t_ref [ms] (debug)
   double scan_end_ms{0};          ///< scan end - t_ref [ms] (debug)
   StageTimings timings;

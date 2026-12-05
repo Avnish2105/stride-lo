@@ -568,6 +568,22 @@ void Pipeline::handleTracking(
     cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
     cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
   }
+  // Translation consistency with graph odometry over the same interval, also while the graph
+  // seed is gated (the gate trusts LO when the two disagree). One of them is wrong and STRIDE
+  // cannot tell which: cover the difference (DECISIONS I49; GrandTour: single scans 50-250 mm
+  // off while GT and the robot estimator agreed). Translation only, only ever inflates.
+  if (has_prev_ && !graph_.empty()) {
+    SE3 Ga, Gb;
+    if (graph_.poseAt(t_prev_, Ga) && graph_.poseAt(t_ref, Gb)) {
+      const SE3 d_graph = T_lidar_base_ * (Ga.inverse() * Gb) * T_lidar_base_.inverse();
+      const double e = ((T_prev_.inverse() * T).translation() - d_graph.translation()).norm();
+      res_.graph_dev_m = e;
+      if (cfg_.cov.graph_check_min > 0.0 && e > cfg_.cov.graph_check_min) {
+        const double st = cfg_.cov.graph_check_scale * e;
+        cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+      }
+    }
+  }
 
   // S8
   t0 = WallClock::now();

@@ -99,6 +99,13 @@ ros2 run lo_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground_tru
     grow with the interval;
   - `cov.degenerate_leak`: part of a degenerate direction's variance spread to the others
     (the axis itself is estimated).
+  - `cov.graph_check_min` / `cov.graph_check_scale` (I49): translation σ covers the difference
+    between LO's step and the graph odometry's step when it exceeds the threshold. Size the
+    threshold from the `graph=` column of `lo_replay --verbose` on good scans (p99.9).
+- **Before blaming STRIDE for a false accept**, compare it with a third source:
+  the GrandTour data tool `fa_vs_bridge.py` (gitignored `data/grandtour/tools/`) shows whether GT disagrees with both STRIDE and the
+  robot estimator (a GT glitch) or STRIDE disagrees with both. Size `integrity.gyro_rot_max_deg`
+  from the `gyro=` column on good scans (GrandTour p99 0.24–0.69°, limit 0.8°).
 
 ## 5. Jetson Orin
 

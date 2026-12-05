@@ -190,6 +190,10 @@ void visitParams(Config & c, Visitor & v)
     "+ rotation 1 sigma per rad LO turned in one scan period [rad/rad]");
   v.number("cov.rate_trans", c.cov.rate_trans, 0.0, 100.0,
     "+ translation 1 sigma per rad LO turned in one scan period [m/rad]");
+  v.number("cov.graph_check_min", c.cov.graph_check_min, 0.0, 10.0,
+    "LO vs graph-odometry step difference above which translation sigma is inflated (0 = off) [m]");
+  v.number("cov.graph_check_scale", c.cov.graph_check_scale, 0.0, 100.0,
+    "Translation sigma added per metre of LO vs graph step difference");
   v.number("cov.gap_trans_per_s", c.cov.gap_trans_per_s, 0.0, 100.0,
     "Gap / after-recovery factors: + translation 1 sigma per second of factor interval [m/s]");
   v.number("cov.gap_rot_deg_per_s", c.cov.gap_rot_deg_per_s, 0.0, 1000.0,

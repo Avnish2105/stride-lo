@@ -48,10 +48,14 @@ stride_lo:
       gap_trans_per_s: 0.5              # gap / after-recovery factors grow with the interval
       gap_rot_deg_per_s: 5.0
       degenerate_leak: 0.05             # SBB-1: 1.3 m along a misestimated degenerate axis
+      graph_check_min: 0.06             # I49: LO step vs robot-estimator step > 6 cm -> translation σ += the
+                                        # difference. Good factors: p99 5 cm, p99.9 10 cm; the translation false
+                                        # accepts were 5-25 cm. FA 11 -> 5, availability / LOSTs unchanged.
     integrity:
-      gyro_rot_max_deg: 1.0             # was 3: the residual false accepts are single scans off by
-                                        # 0.8-3.6 deg while GT and the robot estimator agree. FA 25 -> 21,
-                                        # LOSTs 21 -> 28. 0.7 / 0.5 deg: no fewer FA, LOSTs 36 / 63.
+      gyro_rot_max_deg: 0.8             # was 3. Since I48 the check runs on every scan: LO-vs-gyro p99 on good
+                                        # scans 0.24-0.69 deg, the last rotation outliers 0.82-0.83 deg.
+                                        # With the graph check: FA 5 -> 3 (the 3 left are GT glitches);
+                                        # 0.75 deg adds a false accept and 2 LOSTs.
     standstill:
       lo_motion_max: 0.002              # was 0.001: a standing ANYmal sways (GT 0.1-0.25 mm, 0.03-0.05 deg
                                         # per scan) and LO jitter on it crosses 1 mm: KAEB-1 INIT was a coin
