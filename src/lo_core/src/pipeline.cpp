@@ -155,9 +155,16 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   TimeNs t_ref = t_e;
   if (emitter_.requestMode()) {
     TimeNs tr = 0;
-    if (emitter_.firstRequestIn(t_s, t_e, tr)) {t_ref = tr;}
+    // A request up to the tolerance outside the scan is answered from it, but the scan is
+    // registered at a time inside its span: past the scan end the IMU need not cover t_ref yet,
+    // and deskew fell back to constant velocity and the gyro check was skipped, both silently
+    // (GrandTour: 10 of 15 rotation false accepts, up to 3.9 deg; DECISIONS I48). The emitter
+    // moves the pose to the request time with the scan's motion model.
+    if (emitter_.firstRequestIn(t_s, t_e, tr)) {t_ref = std::clamp(tr, t_s, t_e);}
   }
   res_.t_ref = t_ref;
+  res_.scan_end_ms = toSec(t_e - t_ref) * 1e3;
+  res_.imu_head_ms = imu_.empty() ? 0.0 : toSec(imu_.ring().back().te - t_ref) * 1e3;
 
   // ---- S1 + S2: self-filter, range gate, adaptive voxel, downsampling
   t0 = WallClock::now();
@@ -201,7 +208,10 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   v_deskew_ = seed.v_deskew;
   const DeskewMode mode = deskew_.prepare(imu_, use_imu_deskew, t_s, t_e, t_ref, bias_.bias(),
     seed.v_deskew, w_fallback);
-  if (mode == DeskewMode::FALLBACK) {++diag_.deskew_fallbacks;}
+  if (mode == DeskewMode::FALLBACK) {
+    ++diag_.deskew_fallbacks;
+    scan_flags |= flags::DESKEW_FALLBACK;   // never silently: the Σ terms key on the flag (I48)
+  }
   deskew_.apply(cloud_, cfg_.threads.num_threads);
   res_.timings.deskew = msSince(t0);
 
@@ -436,9 +446,14 @@ Pipeline::Verdicts Pipeline::evaluate(
     const double dt = std::max(toSec(t_ref - t_prev_), 1e-3);
     if (gyro_gate) {
       SO3 dR_imu;
-      if (imu_.relativeRotation(t_prev_, t_ref, bias_.bias(), dR_imu)) {
+      res_.gyro_dt = toSec(t_ref - t_prev_);
+      res_.gyro_dev_deg = -2.0;
+      if (!imu_.relativeRotation(t_prev_, t_ref, bias_.bias(), dR_imu)) {
+        out.flags |= flags::GYRO_GATE_DISABLED;   // not evaluable: say so, do not pass silently (I48)
+      } else {
         const SO3 R_li = ext_.T_lidar_imu.so3();
         const SO3 dR_gyro = R_li * dR_imu * R_li.inverse();
+        res_.gyro_dev_deg = angleOf(d.so3().inverse() * dR_gyro) * kRadToDeg;
         if (angleOf(d.so3().inverse() * dR_gyro) > cfg_.integrity.gyro_rot_max_deg * kDegToRad) {
           return fail(RejectReason::GYRO_MISMATCH);
         }

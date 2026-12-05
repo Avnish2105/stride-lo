@@ -52,6 +52,7 @@ private:
 
   bool enabled_;
   SO3 R_li_;             ///< LiDAR <- IMU rotation
+  double extrap_;        ///< the end segments extrapolate this far [s] (request tolerance, I48)
   DeskewMode mode_{DeskewMode::DISABLED};
   std::vector<Segment> segs_;
   std::size_t num_segs_{0};

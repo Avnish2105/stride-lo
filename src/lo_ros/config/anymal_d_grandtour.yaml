@@ -52,6 +52,10 @@ stride_lo:
       gyro_rot_max_deg: 1.0             # was 3: the residual false accepts are single scans off by
                                         # 0.8-3.6 deg while GT and the robot estimator agree. FA 25 -> 21,
                                         # LOSTs 21 -> 28. 0.7 / 0.5 deg: no fewer FA, LOSTs 36 / 63.
+    standstill:
+      lo_motion_max: 0.002              # was 0.001: a standing ANYmal sways (GT 0.1-0.25 mm, 0.03-0.05 deg
+                                        # per scan) and LO jitter on it crosses 1 mm: KAEB-1 INIT was a coin
+                                        # flip (with 1 mm it found no standstill window for 90 % of the mission).
     self_filter:
       # Measured on SPX-2 (base frame, LiDAR origin at (0.38, 0.01, 0.39)): returns inside the
       # body region are median 0 / p95 52 per scan, inside the leg region median 0 / max 31,

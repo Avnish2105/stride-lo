@@ -21,8 +21,9 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 2. Real Mid-360 bags with ground truth: `time_offset.py` for `imu.time_offset` (the sim value
    −2.25 ms is the emulated driver latency, I34), then κ / floor / λ_min per TUNING.md (I32).
    GrandTour stand-in **done** (2026-12-05, results log below): skew fix (I43), benchmark (I44),
-   tuned `anymal_d_grandtour.yaml` (I45, I46). Open: (a) 21/5 false accepts on the tuning/held-out
-   sets are single-scan registration outliers that need a new rejection check (I46); (b) S7 for
+   tuned `anymal_d_grandtour.yaml` (I45, I46), silent IMU fallback at request times fixed (I48).
+   Open: (a) 11/3 false accepts on the tuning/held-out sets are single-scan registration outliers
+   (a graph-odometry consistency check is the next candidate); (b) S7 for
    requests just past a scan end (I47); (c) `imu.time_offset` on the real robot still from
    `time_offset.py` or the gyro-vs-GT method (TUNING §2).
 3. Integration into a real backend (e.g. `factor_graph_estimator`) is done in that repo by its
@@ -120,7 +121,10 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
   KISS-ICP r20: trans 0.1 s 13.7 / 11.8 / 18.5 mm, wrong 1 s intervals 2.4 / 11.5 / 33.9 %,
   diverged 0 / 4 / 0. Tuning (25 missions, 6 held out), false accepts / mean NEES / availability:
   default 2776 / 8.46 / 0.904 → graph gate + rot floor (I45) 479 / 3.58 / 0.910 → condition Σ terms
-  + gyro 1° (I46) **21 / 1.46 / 0.909**; held-out 446 / 6.48 / 0.905 → **5 / 0.98 / 0.906**.
-  default.yaml unchanged (new terms off; bit-identical, sim suites unaffected).
+  + gyro 1° (I46) 21 / 1.46 / 0.909 → request-time fix + standstill 2 mm (I48) **11 / 1.44 / 0.930**
+  (LOSTs 126 → 15); held-out 446 / 6.48 / 0.905 → **3 / 0.97 / 0.907**. default.yaml unchanged.
+  I48 changes lo_core for requests past a scan end; the 4 GPS-denied sim bags still on disk are
+  identical before/after (RPE 0.114–0.145 %, 0 false accepts, availability 0.992–1.000). The
+  25-bag suite's mcaps are no longer on disk (`/data/bags/batch_1118` holds only metadata).
 
 The plan as approved on 2026-11-21 is kept verbatim in [history/APPROVED_PLAN.md](history/APPROVED_PLAN.md).

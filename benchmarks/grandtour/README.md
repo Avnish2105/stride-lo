@@ -86,8 +86,9 @@ is a factor with NEES > 40 (hard rule 2).
 | default | 2776 | 8.46 | 0.904 | 446 | 6.48 | 0.905 | 12 |
 | graph gate 0.5 + rot floor 0.1° (I45) | 479 | 3.58 | 0.910 | 137 | 2.76 | 0.907 | 5 |
 | + condition Σ terms + gyro 1° (I46) | 21 | 1.46 | 0.909 | 5 | 0.98 | 0.906 | 6 |
+| + request-time fix + standstill 2 mm (I48) | 11 | 1.44 | 0.930 | 3 | 0.97 | 0.907 | 5 |
 
-The remaining false accepts are single scans registered 0.8–3.6° / 50–250 mm off while GT and the
-robot estimator agree. Σ cannot absorb them without making all factors far too wide; they need a
-new rejection check (open, DECISIONS I46). The price of the current Σ is conservatism: mean NEES
+Most of the false accepts left after I46 were scans whose deskew silently lost the gyro (a request
+just past the scan end, I48). The rest are single scans registered 50–250 mm or ~1° off while GT
+and the robot estimator agree; a check against the graph odometry is the next candidate (I46). The price of the current Σ is conservatism: mean NEES
 1–1.5 (ideal 6), i.e. the factors claim about 1.6–2.5× less precision than they have.

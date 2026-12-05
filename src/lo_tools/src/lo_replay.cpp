@@ -291,12 +291,12 @@ int main(int argc, char ** argv)
       }
       if (a.verbose) {
         std::printf("t=%9.3f %-10s %-8s %-24s reg=%5d inl=%.2f res=%.4f it=%d/%d deg=%d v=%.2f "
-          "gate=%.3f emin=%.4f fac=%d %.1fms flags=0x%x dev=%.3fm/%.2fdeg step=%.3fm/%.2fdeg\n",
+          "gate=%.3f emin=%.4f fac=%d %.1fms flags=0x%x dev=%.3fm/%.2fdeg step=%.3fm/%.2fdeg gyro=%.3fdeg/%.3fs imuhead=%.2fms end=%.2fms\n",
           lo::toSec(r.t_ref), lo::toString(r.state),
           lo::toString(r.verdict), lo::toString(r.reason), r.num_registration, r.inlier_ratio,
           r.residual_rms, r.iterations_coarse, r.iterations_fine, r.num_degenerate, r.voxel_size,
           r.gate, r.eigenvalues[0], r.factors.size, r.timings.total, r.flags, r.seed_dev_trans,
-          r.seed_dev_rot_deg, r.max_step_trans, r.max_step_rot_deg);
+          r.seed_dev_rot_deg, r.max_step_trans, r.max_step_rot_deg, r.gyro_dev_deg, r.gyro_dt, r.imu_head_ms, r.scan_end_ms);
       }
       pending.reset();
     };
