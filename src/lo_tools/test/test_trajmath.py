@@ -6,7 +6,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'scripts'))
-from trajmath import R_to_quat, Trajectory, ate, checkpoint_ate, coverage, quat_to_R, read_tum, rpe, write_tum  # noqa: E402
+from trajmath import (R_to_quat, Trajectory, ate, bridged, checkpoint_ate, coverage, interval_errors,  # noqa: E402
+                      quat_to_R, read_segmented_tum, read_tum, rpe, write_segmented_tum, write_tum)
 
 
 def rotz(a):
@@ -98,3 +99,40 @@ def _shift(T, dx):
     S = T.copy()
     S[0, 3] += dx
     return S
+
+
+def test_tiers_gt_as_method_and_no_gap_needs_no_bridge():
+    gt = loop()
+    a = interval_errors([gt], gt, 100_000_000)
+    assert a['coverage'] > 0.99 and a['trans_rms_m'] < 1e-9 and a['wrong_rate'] == 0
+    traj, share = bridged([gt], gt, gt)
+    assert share == 0.0
+    assert ate(traj, gt)[0] < 1e-6
+
+
+def test_tiers_gap_is_bridged_not_carried():
+    """A method that is exact but has a 5 s gap: tier A loses coverage, tier B with a perfect
+    bridge is exact; a constant-velocity carry-over through the gap (what a debug odometry does)
+    would not be."""
+    gt = loop()
+    cut = [(t, T) for t, T in zip(gt.t, gt.T) if not (100 <= (t - gt.t[0]) / 1e8 < 150)]
+    segs = [Trajectory([t for t, _ in cut if t < gt.t[100]], [T for t, T in cut if t < gt.t[100]]),
+            Trajectory([t for t, _ in cut if t > gt.t[149]], [T for t, T in cut if t > gt.t[149]])]
+    # the second segment starts in a wrong frame (a new chain): only relative motion may be used
+    off = np.eye(4)
+    off[:3, 3] = [5.0, -3.0, 1.0]
+    segs[1] = Trajectory(list(segs[1].t), [off @ T for T in segs[1].T])
+    a = interval_errors(segs, gt, 100_000_000)
+    assert 0.8 < a['coverage'] < 0.9 and a['trans_rms_m'] < 1e-9
+    traj, share = bridged(segs, gt, gt)
+    assert 0.1 < share < 0.2
+    assert ate(traj, gt)[0] < 1e-6
+
+
+def test_segmented_tum_round_trip(tmp_path):
+    gt = loop()
+    segs = [Trajectory(list(gt.t[:50]), list(gt.T[:50])), Trajectory(list(gt.t[50:]), list(gt.T[50:]))]
+    p = tmp_path / 's.tum'
+    write_segmented_tum(str(p), segs)
+    back = read_segmented_tum(str(p))
+    assert [len(s) for s in back] == [50, len(gt) - 50]

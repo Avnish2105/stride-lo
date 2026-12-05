@@ -22,6 +22,8 @@ SE3 FrameRecord::motionTo(TimeNs t) const
 
 Emitter::Emitter(const Config & cfg, std::size_t max_points, const SE3 & T_base_lidar)
 : request_mode_(cfg.emit.mode == "request"),
+  gap_trans_per_s_(cfg.cov.gap_trans_per_s),
+  gap_rot_per_s_(cfg.cov.gap_rot_deg_per_s * kDegToRad),
   overlap_threshold_(cfg.emit.overlap_new_kf),
   coarse_ratio_(cfg.voxel.coarse_ratio),
   tolerance_(fromSec(cfg.emit.request_tolerance)),
@@ -207,6 +209,17 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
       f.covariance = cov_base;
     }
     if (rec.recoveries > last_.recoveries) {f.flags |= flags::AFTER_RECOVERY;}
+    // Across rejected scans / a recovery the frames were registered with seeds that crossed the
+    // gap: grow Σ with the factor interval (DECISIONS I46; GrandTour: 9.6 % false accepts, up to
+    // 1.4 m, under Σ_i + Σ_j alone). Default 0: unchanged.
+    if ((f.flags & (flags::SPANS_GAP | flags::AFTER_RECOVERY)) &&
+      (gap_trans_per_s_ > 0.0 || gap_rot_per_s_ > 0.0))
+    {
+      const double span = toSec(t - last_.t);
+      const double sr = gap_rot_per_s_ * span, st = gap_trans_per_s_ * span;
+      f.covariance.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+      f.covariance.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+    }
     f.covariance = 0.5 * (f.covariance + f.covariance.transpose());
   }
   if (f.flags & flags::WHOLE_FACTOR_MASK) {f.health = health::LOW_CONFIDENCE;}

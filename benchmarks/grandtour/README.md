@@ -3,8 +3,8 @@
 Real Livox Mid-360 data on ANYmal D with 6-DoF ground truth from the
 [GrandTour dataset](https://grand-tour.leggedrobotics.com) (ETH RSL, arXiv 2602.18164). It is used
 to (1) tune STRIDE on a real sensor (docs/TUNING.md) and (2) compare odometry libraries on the
-same missions with the same metrics. Status: tooling done; mission list and results are pending
-the data download (docs/PLAN.md).
+same missions with the same metrics. Status (2026-12-05): 49 missions converted, benchmark and
+STRIDE tuning done (results below; DECISIONS I43–I47).
 
 ## Layout: any library joins by dropping in a TUM file
 ```
@@ -57,3 +57,37 @@ ros2 run lo_tools to_tum.py <converted bag> <poses_tum.txt> $B/<mission>/kiss_ic
 ```
 (`$B` = `data/grandtour/bench`.) Fill `missions.yaml` and the topic and frame names after the
 first download is inspected.
+
+## Results (2026-12-05)
+
+### Library comparison (32 clean-GT missions, STRIDE at default config)
+Excluded as GT degraded / estimator froze (three-cornered hat): ALB-1, CYN-2, HOEB-1, HOEB-2,
+ICE-1, KAEB-2, LEE-1, LMB-2. Medians over missions. Tier A: each method on its own estimates
+("wrong" = intervals beyond 5 cm + 5 % / 1°). Tier B: gaps filled with the robot estimator.
+
+| method | A coverage | A trans 0.1 s [mm] | A rot 0.1 s [°] | A wrong 1 s | B RPE10 [%] | diverged |
+|---|---|---|---|---|---|---|
+| STRIDE | 0.898 | 13.7 | 0.149 | 2.4 % | 1.70 | 0 |
+| FAST-LIO2 (Ericsii ros2 @2fffc57, mid360.yaml) | 0.991 | 11.8 | 0.250 | 11.5 % | 2.34 | 4 |
+| KISS-ICP (max range 20 m) | 0.997 | 18.5 | 0.628 | 33.9 % | 1.89 | 0 |
+| KISS-ICP (default) | 0.997 | 59.6 | 0.846 | 69.0 % | 2.83 | 4 |
+| robot estimator only | 1.000 | 8.0 | 0.153 | 4.2 % | 2.32 | 0 |
+
+STRIDE trades coverage (it emits no factor when a check fails) for the lowest share of wrong
+1 s intervals; it never diverges, because it never chains through bad scans.
+Runners: `run_fast_lio.sh`, `run_kiss_icp.py`.
+
+### STRIDE tuning (`src/lo_ros/config/anymal_d_grandtour.yaml`)
+25 clean tuning missions; 6 held out (ARC-2, ARC-3, EIG-1, HEAP-1, SNOW-2, SPX-2). A false accept
+is a factor with NEES > 40 (hard rule 2).
+
+| config | tuning FA | tuning mean NEES | tuning avail. | held-out FA | held-out mean NEES | held-out avail. | held-out LOSTs |
+|---|---|---|---|---|---|---|---|
+| default | 2776 | 8.46 | 0.904 | 446 | 6.48 | 0.905 | 12 |
+| graph gate 0.5 + rot floor 0.1° (I45) | 479 | 3.58 | 0.910 | 137 | 2.76 | 0.907 | 5 |
+| + condition Σ terms + gyro 1° (I46) | 21 | 1.46 | 0.909 | 5 | 0.98 | 0.906 | 6 |
+
+The remaining false accepts are single scans registered 0.8–3.6° / 50–250 mm off while GT and the
+robot estimator agree. Σ cannot absorb them without making all factors far too wide; they need a
+new rejection check (open, DECISIONS I46). The price of the current Σ is conservatism: mean NEES
+1–1.5 (ideal 6), i.e. the factors claim about 1.6–2.5× less precision than they have.

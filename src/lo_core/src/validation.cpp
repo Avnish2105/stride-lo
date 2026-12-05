@@ -35,6 +35,7 @@ ScanCheck ScanValidator::check(const RawScan & scan)
   }
   has_last_ = true;
   last_t0_ = scan.t0;
+  out.t_scan_end = scan.t0 + period;
 
   // Valid points and their time range.
   const std::uint32_t max_offset = static_cast<std::uint32_t>(fromSec(scan_.max_point_offset));

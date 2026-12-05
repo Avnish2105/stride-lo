@@ -190,6 +190,21 @@ struct Config
     /// lambda_min, fading to 0 at weak_lambda (scaled units, DECISIONS I31). 0 = off.
     double weak_lambda = 0.2;
     double weak_sigma = 0.025;
+    // ---- condition-dependent inflation (DECISIONS I46; all off by default = bit-identical) ----
+    /// Variance multiplier when graph odometry has been received but the translation seed came
+    /// from LO's own velocity (graph gated, SEED_NO_GRAPH): the fallback loop is less reliable.
+    double seed_fallback_scale = 1.0;
+    /// + 1 sigma per radian LO turned in one scan period (LO's own registered rotation, not the
+    /// gyro: hard rule 1). Rotation [rad/rad] and translation [m/rad]. Deskew and correspondence
+    /// errors grow with the rotation during the scan (GrandTour: FA rate 1 % < 5 deg/s, 10 % > 20).
+    double rate_rot = 0.0;
+    double rate_trans = 0.0;
+    /// Factors that span rejected scans or follow a recovery: + (q * (t_j - t_i))^2 per axis.
+    double gap_trans_per_s = 0.0;           ///< [m/s]
+    double gap_rot_deg_per_s = 0.0;         ///< [deg/s]
+    /// Degenerate directions: also add leak^2 * their variance across the other directions, so a
+    /// slightly misaligned degenerate axis does not push its large error into claimed-precise ones.
+    double degenerate_leak = 0.0;
   } cov;
 
   struct Map

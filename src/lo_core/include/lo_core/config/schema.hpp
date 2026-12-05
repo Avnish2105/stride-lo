@@ -184,6 +184,18 @@ void visitParams(Config & c, Visitor & v)
     "Directions with eig/N below this (and above lambda_min) get extra variance");
   v.number("cov.weak_sigma", c.cov.weak_sigma, 0.0, 1.0,
     "Extra 1 sigma at lambda_min along weak directions (scaled units) [m]");
+  v.number("cov.seed_fallback_scale", c.cov.seed_fallback_scale, 1.0, 1000.0,
+    "Variance multiplier when the translation seed is LO velocity although graph odometry exists");
+  v.number("cov.rate_rot", c.cov.rate_rot, 0.0, 10.0,
+    "+ rotation 1 sigma per rad LO turned in one scan period [rad/rad]");
+  v.number("cov.rate_trans", c.cov.rate_trans, 0.0, 100.0,
+    "+ translation 1 sigma per rad LO turned in one scan period [m/rad]");
+  v.number("cov.gap_trans_per_s", c.cov.gap_trans_per_s, 0.0, 100.0,
+    "Gap / after-recovery factors: + translation 1 sigma per second of factor interval [m/s]");
+  v.number("cov.gap_rot_deg_per_s", c.cov.gap_rot_deg_per_s, 0.0, 1000.0,
+    "Gap / after-recovery factors: + rotation 1 sigma per second of factor interval [deg/s]");
+  v.number("cov.degenerate_leak", c.cov.degenerate_leak, 0.0, 1.0,
+    "Share of a degenerate direction's sigma added across the other directions");
 
   // ---- S8 / S9 ----
   v.number("map.insert_dist", c.map.insert_dist, 0.0, 100.0, "Insert after this motion [m]");

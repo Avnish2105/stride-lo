@@ -135,6 +135,12 @@ Mat6 registrationCovariance(const Mat6 & H, const DegeneracyInfo & d, double sig
     const double var = v.head<3>().squaredNorm() * s_rot * s_rot +
       v.tail<3>().squaredNorm() * s_trans * s_trans;
     Ss += var * v * v.transpose();
+    // the degenerate axis is itself estimated: a small misalignment moves part of its (large)
+    // error into the other directions (GrandTour SBB-1: 1.3 m along x, NEES 155). Cover a cone.
+    const double leak = cfg.cov.degenerate_leak;
+    if (leak > 0.0) {
+      Ss += leak * leak * var * (Mat6::Identity() - v * v.transpose());
+    }
   }
   Mat6 S = M * Ss * M;
   const double fr = cfg.cov.floor_rot_deg * kDegToRad;

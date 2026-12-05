@@ -132,6 +132,8 @@ private:
   void rememberFrame(const Cloud & cloud, const SE3 & T_odom_lidar, double voxel);
 
   bool request_mode_;
+  double gap_trans_per_s_;           ///< cov.gap_trans_per_s [m/s]
+  double gap_rot_per_s_;             ///< cov.gap_rot_deg_per_s [rad/s]
   double overlap_threshold_;
   double coarse_ratio_;
   TimeNs tolerance_;

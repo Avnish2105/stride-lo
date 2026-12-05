@@ -11,6 +11,8 @@ Metrics (docs/DESIGN.md "Validation and acceptance criteria"):
   accepts (NEES > 40), availability (requests answered), and a kappa suggestion (NEES ~ 6).
 """
 import argparse
+import os
+import glob
 import json
 import sys
 
@@ -57,7 +59,8 @@ def stamp_ns(s):
 
 def read_bag(path, topics):
     reader = rosbag2_py.SequentialReader()
-    reader.open(rosbag2_py.StorageOptions(uri=path, storage_id='mcap'),
+    storage = 'sqlite3' if glob.glob(os.path.join(path, '*.db3')) else 'mcap'   # converted datasets: sqlite3
+    reader.open(rosbag2_py.StorageOptions(uri=path, storage_id=storage),
                 rosbag2_py.ConverterOptions('cdr', 'cdr'))
     types = {t.name: t.type for t in reader.get_all_topics_and_types()}
     reader.set_filter(rosbag2_py.StorageFilter(topics=[t for t in topics if t in types]))

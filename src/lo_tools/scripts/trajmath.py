@@ -296,3 +296,126 @@ def segment_rmse(est, m):
         used += 1
     return {'seg_rmse': float(np.sqrt(np.mean(np.square(err)))) if err else float('nan'),
             'seg_n': len(err), 'seg_count': used, 'breaks': int(len(cuts))}
+
+
+# ---------------------------------------------------------------- scope-aware scoring (tiers A/B)
+# A method's output is a list of SEGMENTS (Trajectory each): stretches where consecutive poses are
+# linked by the method's own motion estimate. A STRIDE chain of factors is one segment (built from
+# the factors, never from the debug odometry); another library's trajectory is split at time gaps.
+# Scoring never crosses a segment boundary with the method's own estimate (tier A), and fills the
+# boundaries with the SAME bridge motion for every method (tier B). benchmarks/grandtour/README.md.
+
+def read_segmented_tum(path, max_gap_ns=200_000_000):
+    """TUM file -> list of Trajectory segments. A 9th column, when present, is the segment id
+    (written by to_tum.py --factors); otherwise a new segment starts at a time gap > max_gap_ns."""
+    rows = []
+    with open(path) as f:
+        for line in f:
+            s = line.strip()
+            if not s or s.startswith('#'):
+                continue
+            v = s.replace(',', ' ').split()
+            if len(v) < 8:
+                continue
+            rows.append([float(u) for u in v[:9]])
+    segs, cur, last_id, last_t = [], ([], []), None, None
+    for r in rows:
+        t = int(round(r[0] * 1e9))
+        seg_id = r[8] if len(r) > 8 else None
+        brk = (last_t is not None and ((seg_id is not None and seg_id != last_id) or
+                                       (seg_id is None and t - last_t > max_gap_ns)))
+        if brk and cur[0]:
+            segs.append(Trajectory(*cur))
+            cur = ([], [])
+        T = np.eye(4)
+        T[:3, :3] = quat_to_R(*r[4:8])
+        T[:3, 3] = r[1:4]
+        cur[0].append(t)
+        cur[1].append(T)
+        last_id, last_t = seg_id, t
+    if cur[0]:
+        segs.append(Trajectory(*cur))
+    return segs
+
+
+def write_segmented_tum(path, segs):
+    with open(path, 'w') as f:
+        f.write('# timestamp x y z qx qy qz qw segment\n')
+        for k, s in enumerate(segs):
+            for t, T in zip(s.t, s.T):
+                q = R_to_quat(T[:3, :3])
+                p = T[:3, 3]
+                f.write(f'{int(t) // 1_000_000_000}.{int(t) % 1_000_000_000:09d} {p[0]:.6f} {p[1]:.6f} '
+                        f'{p[2]:.6f} {q[0]:.9f} {q[1]:.9f} {q[2]:.9f} {q[3]:.9f} {k}\n')
+
+
+def _seg_rel(segs, ta, tb, max_gap_ns):
+    """The method's own relative motion T_a^-1 T_b if a and b lie in one segment, else None."""
+    for s in segs:
+        if s.t[0] <= ta and tb <= s.t[-1]:
+            A, B = s.at(ta, max_gap_ns), s.at(tb, max_gap_ns)
+            if A is not None and B is not None:
+                return inv(A) @ B
+            return None
+    return None
+
+
+def grid(gt, step_ns=100_000_000):
+    return np.arange(int(gt.t[0]), int(gt.t[-1]), step_ns, dtype=np.int64)
+
+
+# "confidently wrong" for methods without a covariance: the same fixed thresholds for everyone
+WRONG_TRANS_M = 0.05     # + WRONG_TRANS_FRAC of the GT motion
+WRONG_TRANS_FRAC = 0.05
+WRONG_ROT_DEG = 1.0
+
+
+def interval_errors(segs, gt, dt_ns, step_ns=100_000_000, max_gap_ns=200_000_000):
+    """Tier A over a common grid: for every grid start t with GT at t and t+dt, the method's
+    relative motion over [t, t+dt] if both ends lie in one of its segments.
+    Returns dict: coverage, trans_rms_m, rot_rms_deg, trans_p95_m, wrong_rate, n."""
+    et, er, wrong, total = [], [], 0, 0
+    for t in grid(gt, step_ns):
+        ga, gb = gt.at(int(t)), gt.at(int(t) + dt_ns)
+        if ga is None or gb is None:
+            continue
+        total += 1
+        rel = _seg_rel(segs, int(t), int(t) + dt_ns, max_gap_ns)
+        if rel is None:
+            continue
+        G = inv(ga) @ gb
+        E = inv(G) @ rel
+        tr = float(np.linalg.norm(E[:3, 3]))
+        ro = math.degrees(float(np.linalg.norm(so3_log(E[:3, :3]))))
+        et.append(tr)
+        er.append(ro)
+        if tr > WRONG_TRANS_M + WRONG_TRANS_FRAC * float(np.linalg.norm(G[:3, 3])) or ro > WRONG_ROT_DEG:
+            wrong += 1
+    n = len(et)
+    nan = float('nan')
+    return {'n': n, 'coverage': n / total if total else nan,
+            'trans_rms_m': float(np.sqrt(np.mean(np.square(et)))) if n else nan,
+            'trans_p95_m': float(np.percentile(et, 95)) if n else nan,
+            'rot_rms_deg': float(np.sqrt(np.mean(np.square(er)))) if n else nan,
+            'wrong_rate': wrong / n if n else nan}
+
+
+def bridged(segs, bridge, gt, step_ns=100_000_000, max_gap_ns=200_000_000):
+    """Tier B: one trajectory over the GT span on the common grid. Each grid step uses the
+    method's own motion when both ends lie in one of its segments, else the bridge's motion
+    (the backend's stand-in, the same for every method). Starts at the GT pose (no alignment
+    advantage; ATE still aligns rigidly). Returns (Trajectory, bridged_share)."""
+    ts = grid(gt, step_ns)
+    T = gt.at(int(ts[0]))
+    stamps, poses, n_br, n = [int(ts[0])], [T.copy()], 0, 0
+    for a, b in zip(ts[:-1], ts[1:]):
+        rel = _seg_rel(segs, int(a), int(b), max_gap_ns)
+        if rel is None:
+            A, B = bridge.at(int(a), max_gap_ns), bridge.at(int(b), max_gap_ns)
+            rel = inv(A) @ B if A is not None and B is not None else np.eye(4)
+            n_br += 1
+        n += 1
+        T = T @ rel
+        stamps.append(int(b))
+        poses.append(T.copy())
+    return Trajectory(stamps, poses), (n_br / n if n else float('nan'))

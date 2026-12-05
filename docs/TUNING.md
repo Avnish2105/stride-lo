@@ -41,6 +41,10 @@ points about the base origin with that lever arm (DECISIONS I28).
   (`instant` | `interval_mean`). The tool's minimum must be sharp: ±0.5 ms should change the
   RMS visibly. On the GPS-denied sim it gives −2.25 ms with LO alone, the same as with ground
   truth.
+  On real data the LO-referenced minimum can be flat (GrandTour Mid-360: +0.5..+2 ms, no sharp
+  minimum). With ground truth, cross-correlate the gyro with the GT angular rate instead: there
+  the IMU stamps were 9.0–9.5 ms late (`time_offset: -0.0095`), and with it the LiDAR-vs-GT
+  rotation minimum sat at 0 ms (DECISIONS I44).
 - `scan.time_offset` (LiDAR stamps) should be 0 with PTP. A sweep (`--set scan.time_offset=…`)
   with ground truth shows it.
 - `scan.time_quantum` is for simulators that render geometry at a fixed rate. Keep it 0 on
@@ -57,6 +61,11 @@ points about the base origin with that lever arm (DECISIONS I28).
   above it.
 - Graph gate (`seed.graph_max_dev` 0.15 m/s over a ≥ 0.4 s window, `seed.graph_holdoff` 2 s):
   `graph_gated` in `summary.json` should be 0 on bags where the backend is healthy.
+  Give STRIDE the backend's odometry (`topics.graph_odom`) whenever it exists: without it the
+  translation seed and deskew velocity come from LO itself, and that loop is the least reliable
+  mode (GrandTour ETH-1: 92 LOSTs / 764 false accepts without, 3 / 158 with). Size the gate to
+  the backend's real error, not the default: the ANYmal estimator is good to ~8 mm per 0.1 s, and
+  the 0.15 m/s gate kept dropping it (GrandTour: `graph_max_dev` 0.5, I45).
 
 ## 4. Covariance (κ, floor, weak directions)
 
@@ -73,6 +82,23 @@ ros2 run lo_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground_tru
 - `cov.weak_lambda` / `cov.weak_sigma` add variance along weakly observed directions (I31). If
   false accepts sit in feature-poor scans with `emin` just above `lambda_min`, raise
   `weak_sigma`.
+
+- **Check the ground truth first.** A noisy GT inflates NEES and makes Σ look too small. With
+  two estimates besides GT (e.g. STRIDE and the robot estimator), a three-cornered hat gives
+  each source's own per-interval noise; drop missions whose GT noise is not well below STRIDE's
+  (GrandTour: 8 of 49, `data/grandtour/three_hat.json`).
+- **Find where the false accepts are** before turning a global knob: split them by flag
+  (`SEED_NO_GRAPH`, `SPANS_GAP`, `AFTER_RECOVERY`), terrain and turning rate. A global floor or κ
+  that covers a condition-specific tail makes every other factor needlessly wide. The
+  condition-specific knobs (all off by default, DECISIONS I46):
+  - `cov.rate_rot` / `cov.rate_trans`: σ grows with the rotation LO itself registered in the
+    scan period (rotation-induced deskew/registration error; not gyro information, rule 1);
+  - `cov.seed_fallback_scale`: Σ × this when the graph seed was gated and LO's own velocity
+    seeded the scan;
+  - `cov.gap_trans_per_s` / `cov.gap_rot_deg_per_s`: gap-spanning and after-recovery factors
+    grow with the interval;
+  - `cov.degenerate_leak`: part of a degenerate direction's variance spread to the others
+    (the axis itself is estimated).
 
 ## 5. Jetson Orin
 

@@ -117,7 +117,7 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   // ---- S0: validation and time
   auto t0 = WallClock::now();
   const ScanCheck chk = validator_.check(scan);
-  if (chk.t_end > 0) {clock_.noteLidar(chk.t_end, arrival);}
+  if (chk.t_scan_end > 0) {clock_.noteLidar(chk.t_scan_end, arrival);}
   if (chk.clock_fault) {clock_.reportFault(scan.t0);}
   const bool clock_ok = clock_.evaluate(scan.t0);
   diag_.dropped_scans += static_cast<std::uint64_t>(chk.dropped_scans);
@@ -537,6 +537,21 @@ void Pipeline::handleTracking(
   if (v.flags & flags::DESKEW_FALLBACK) {
     const double s = cfg_.cov.fallback_rot_sigma;
     cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
+  }
+  // Condition-dependent inflation (DECISIONS I46; defaults leave Σ unchanged).
+  // LO-velocity translation seed although graph odometry is available: the fallback loop.
+  if ((v.flags & flags::SEED_NO_GRAPH) && !graph_.empty()) {
+    cov_lidar *= cfg_.cov.seed_fallback_scale;
+  }
+  // Rotation during the scan: from LO's own registered step (not the gyro, hard rule 1),
+  // as the angle per scan period.
+  if (has_prev_ && (cfg_.cov.rate_rot > 0.0 || cfg_.cov.rate_trans > 0.0)) {
+    const double dt = std::max(toSec(t_ref - t_prev_), cfg_.scan.period);
+    const double theta = angleOf(T_prev_.inverse() * T) * cfg_.scan.period / dt;
+    const double sr = cfg_.cov.rate_rot * theta;
+    const double st = cfg_.cov.rate_trans * theta;
+    cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+    cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
   }
 
   // S8

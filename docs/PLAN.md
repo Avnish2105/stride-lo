@@ -20,14 +20,11 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 1. Orin timing (median ≤ 25 ms, p99 ≤ 50 ms; x86 laptop: 10.3 / 19.0 ms), `orin_setup.sh`.
 2. Real Mid-360 bags with ground truth: `time_offset.py` for `imu.time_offset` (the sim value
    −2.25 ms is the emulated driver latency, I34), then κ / floor / λ_min per TUNING.md (I32).
-   Stand-in: GrandTour (ANYmal D, Mid-360, 6-DoF GT). Tooling ready (2026-12-03): bag_suite
-   progress/ETA + `--requests-imu`/`--config`, `benchmark.py`/`to_tum.py`/`trajmath.py`,
-   [benchmarks/grandtour/](../benchmarks/grandtour/README.md). Waiting on dataset access.
-   Real-data benchmark done on the RTK-SLAM dataset (2026-12-03, below). Open from it: the
-   clock-skew rule false-fires on a real Mid-360 outdoors, because LiDAR latency uses the last
-   *valid* point and sky at the end of the scan pattern moves it ~18 ms (fix: use the raw scan
-   end); and the residual / recovery behaviour in vegetation (Stadtgarten: 16–21 LOSTs) is the
-   first κ / gate item for TUNING.md on real data.
+   GrandTour stand-in **done** (2026-12-05, results log below): skew fix (I43), benchmark (I44),
+   tuned `anymal_d_grandtour.yaml` (I45, I46). Open: (a) 21/5 false accepts on the tuning/held-out
+   sets are single-scan registration outliers that need a new rejection check (I46); (b) S7 for
+   requests just past a scan end (I47); (c) `imu.time_offset` on the real robot still from
+   `time_offset.py` or the gyro-vs-GT method (TUNING §2).
 3. Integration into a real backend (e.g. `factor_graph_estimator`) is done in that repo by its
    owner, against [INTEGRATION.md](INTEGRATION.md); STRIDE is not a FAST-LIO drop-in (I40).
 4. PR #1 `feat/stride-lo` → `main` opened 2026-11-23 (https://github.com/Avnish2105/stride-lo/pull/1); merge is the owner's call.
@@ -116,6 +113,14 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
   Stadtgarten 2 5.367 / 0.077 m. Availability 0.895–0.970, LOSTs 2–21, t_med 6.1–6.5 ms / p99
   13.8–18.0 ms. The park error comes from a few rejection episodes that the standalone debug
   odometry carries over (segment RMSE 0.050–0.751 m); 24–73 scans per sequence are lost to a
-  clock-skew false positive (check off: Stadtgarten 2 5.37 → 2.09 m).
+  clock-skew false positive (check off: Stadtgarten 2 5.37 → 2.09 m). *Stale since I43 (skew fix, 2026-12-05): re-run before quoting.*
+- **GrandTour real-data tuning + library comparison** (2026-12-05,
+  [benchmarks/grandtour/](../benchmarks/grandtour/README.md)). 49 ANYmal D missions converted;
+  8 excluded for degraded GT (three-cornered hat), 32 scored. Tier A medians, STRIDE / FAST-LIO2 /
+  KISS-ICP r20: trans 0.1 s 13.7 / 11.8 / 18.5 mm, wrong 1 s intervals 2.4 / 11.5 / 33.9 %,
+  diverged 0 / 4 / 0. Tuning (25 missions, 6 held out), false accepts / mean NEES / availability:
+  default 2776 / 8.46 / 0.904 → graph gate + rot floor (I45) 479 / 3.58 / 0.910 → condition Σ terms
+  + gyro 1° (I46) **21 / 1.46 / 0.909**; held-out 446 / 6.48 / 0.905 → **5 / 0.98 / 0.906**.
+  default.yaml unchanged (new terms off; bit-identical, sim suites unaffected).
 
 The plan as approved on 2026-11-21 is kept verbatim in [history/APPROVED_PLAN.md](history/APPROVED_PLAN.md).
