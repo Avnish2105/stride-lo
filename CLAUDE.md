@@ -9,7 +9,7 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (packages, scan data flo
 machine, "where to change X"). The other docs are long: open only what the task needs and
 `grep -n` for the section or I-number instead of reading them whole.
 - [docs/DESIGN.md](docs/DESIGN.md): the spec (transcribed from `docs/design/*.pdf`; don't open the PDF).
-- [docs/DECISIONS.md](docs/DECISIONS.md): the resolved open points D1–D8 and implementation interpretations I1–I40, one table row each.
+- [docs/DECISIONS.md](docs/DECISIONS.md): the resolved open points D1–D8 and implementation interpretations I1–I52, one table row each.
 - [docs/PLAN.md](docs/PLAN.md): status table, remaining work, results log (the original plan: `docs/history/`).
 - [docs/INTEGRATION.md](docs/INTEGRATION.md), [docs/TUNING.md](docs/TUNING.md), [docs/SMALL_GICP.md](docs/SMALL_GICP.md).
 
@@ -48,7 +48,7 @@ machine, "where to change X"). The other docs are long: open only what the task 
 scripts/build.sh --packages-select lo_core     # only what changed (--packages-above lo_core: + dependents)
 scripts/test.sh --quick --packages-select lo_core   # seconds; --quick skips the `slow` fault suite
 scripts/test.sh --quick                        # 50 tests: unit + allocation + determinism, ~15 s
-scripts/test.sh                                # 63 tests incl. the fault suite, ~2 min: before a commit
+scripts/test.sh                                # 84 tests incl. the fault suite, ~2 min: before a commit
 ```
 Failures: `colcon test-result --verbose`, or `ctest --rerun-failed --output-on-failure` in
 `build/<pkg>`. Full build/test logs: `log/latest_build/<pkg>/stdout_stderr.log`, `log/latest_test/`.

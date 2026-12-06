@@ -27,6 +27,8 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
    ~1.4; the rate term cannot come down without false accepts); (b) S7 for
    requests just past a scan end (I47); (c) `imu.time_offset` on the real robot still from
    `time_offset.py` or the gyro-vs-GT method (TUNING §2).
+   2026-12-06: diagnosis vs FAST-LIO2 and the `lo_lio_example` IMU+LiDAR backend (I50–I52);
+   open: a drift- and dynamic-object-safe persistent map is the remaining lever (I52).
 3. Integration into a real backend (e.g. `factor_graph_estimator`) is done in that repo by its
    owner, against [INTEGRATION.md](INTEGRATION.md); STRIDE is not a FAST-LIO drop-in (I40).
 4. PR #1 `feat/stride-lo` → `main` opened 2026-11-23 (https://github.com/Avnish2105/stride-lo/pull/1); merge is the owner's call.
@@ -128,5 +130,13 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
   I48 changes lo_core for requests past a scan end; the 4 GPS-denied sim bags still on disk are
   identical before/after (RPE 0.114–0.145 %, 0 false accepts, availability 0.992–1.000). The
   25-bag suite's mcaps are no longer on disk (`/data/bags/batch_1118` holds only metadata).
+- **GrandTour diagnosis + LIO backend example** (2026-12-06, branch `feat/lio-backend-grandtour`,
+  I50–I52, `benchmarks/grandtour/LIO_REPORT.md`). Current-config STRIDE on 31 clean-GT missions:
+  0.1 s 10.7 mm / 0.143° (FAST-LIO2 11.3 / 0.249), tier-B ATE 0.441 m (0.235), raw 0.310 m
+  (0.232), 0 vs 4 divergences; 4 false accepts, all GT glitches. Cause: gap scoring (S-tier
+  0.262 m) and long-term heading drift (persistent map in FAST-LIO2), not tilt. New
+  `lo_lio_example` (Livox IMU preintegration + STRIDE factors, fixed-lag iSAM2): tier-B 0.302 m,
+  raw 0.296, coverage 0.993, 0 divergences; with legs 0.271 / 0.230 m. Map TTL 90/300 s rejected
+  (false accepts, SBB-1 divergence). Tests: 84/84.
 
 The plan as approved on 2026-11-21 is kept verbatim in [history/APPROVED_PLAN.md](history/APPROVED_PLAN.md).

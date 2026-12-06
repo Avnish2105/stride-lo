@@ -58,6 +58,23 @@ ros2 run lo_tools to_tum.py <converted bag> <poses_tum.txt> $B/<mission>/kiss_ic
 (`$B` = `data/grandtour/bench`.) Fill `missions.yaml` and the topic and frame names after the
 first download is inspected.
 
+## Update 2026-12-06: current STRIDE, diagnosis, LIO backend (`LIO_REPORT.md`, I50–I52)
+The 2026-12-05 table below scored STRIDE at the default config. Re-run with the current
+`anymal_d_grandtour.yaml` (`run_stride_v2.sh`, root `data/grandtour/bench_v2`), 31 clean-GT missions, medians:
+
+| method | A cov 0.1 s | A trans 0.1 s [mm] | A rot 0.1 s [°] | A trans 1 s [mm] | B ATE [m] | C ATE [m] | diverged |
+|---|---|---|---|---|---|---|---|
+| STRIDE (current config) | 0.912 | 10.7 | 0.143 | 16.9 | 0.441 | 0.310 | 0 |
+| STRIDE + `lo_lio_example` (Livox IMU) | 0.992 | 15.2 (smoothed 10.7) | 0.143 | 23.5 | 0.302 | 0.296 | 0 |
+| STRIDE + `lo_lio_example` + legs | 0.992 | 10.9 | 0.137 | 24.0 | 0.271 | 0.230 | 0 |
+| FAST-LIO2 | 0.991 | 11.3 | 0.249 | 52.6 | 0.235 | 0.232 | 4 |
+
+Most of STRIDE's tier-B gap is scoring (factors spanning rejected scans are bridged with the robot
+estimator; scored on its own factors STRIDE is 0.262 m); the rest is long-term heading drift that
+FAST-LIO2's persistent map anchors. Paired over the 27 missions where FAST-LIO2 does not diverge,
+FAST-LIO2 still has the lower ATE on 20. Tools: `diagnose.py`, `lio_sweep.py`, `run_lio.sh`,
+`run_stride_variant.sh`, `bench_summary_v2.py`, `paired.py`, live page `lio_dashboard.py`.
+
 ## Results (2026-12-05)
 
 ### Library comparison (32 clean-GT missions, STRIDE at default config)

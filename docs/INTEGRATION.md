@@ -113,6 +113,7 @@ These are covered by `src/lo_gtsam_adapter/test/test_adapter.cpp`.
 Working references:
 - [`examples/minimal_backend`](../examples/minimal_backend): about 100 lines covering request publishing, chain tracking, node matching and conversion, with no solver. Copy it as the skeleton of a backend plugin. `scripts/check_consumer.sh` builds it out of tree and runs it against a bag.
 - [`src/lo_gtsam_adapter/src/lo_graph_demo.cpp`](../src/lo_gtsam_adapter/src/lo_graph_demo.cpp): the same, plus an iSAM2 graph, marginals, and chain-break and solver-failure handling.
+- [`src/lo_lio_example`](../src/lo_lio_example/README.md): a complete IMU + STRIDE backend (CombinedImuFactor between request nodes, STRIDE BetweenFactors, fixed-lag iSAM2; chain breaks bridged by the IMU), benchmarked on GrandTour (I51). Note its `cov_scale` 0.25: STRIDE's Σ is conservative by design (mean NEES ~1.3 on GrandTour), so a backend that weights it as is under-uses LO.
 
 Not using GTSAM? Use the message directly: `t_ij` and `covariance` with the right-perturbation, rotation-first convention above. Re-order Σ if your library is translation-first. In Sophus, for example, the tangent is `[t, r]`, so swap the 3×3 blocks.
 

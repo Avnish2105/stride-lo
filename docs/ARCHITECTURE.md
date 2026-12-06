@@ -2,7 +2,7 @@
 
 The one page to read first. It answers *what is this, how do the parts fit, where does a change
 go*. The spec is [DESIGN.md](DESIGN.md); every interpretation of it is in
-[DECISIONS.md](DECISIONS.md) (D*, I1–I40); phase history and numbers are in [PLAN.md](PLAN.md).
+[DECISIONS.md](DECISIONS.md) (D*, I1–I52); phase history and numbers are in [PLAN.md](PLAN.md).
 
 ## 1. What STRIDE is, in one picture
 
@@ -65,6 +65,7 @@ Most of the odd-looking code exists to protect one of these (full list: CLAUDE.m
 | `lo_msgs` | ROS interfaces | `LoFactor`, `NodeRequest` | changing the contract with the backend (rare, breaking) |
 | `lo_ros` | ROS 2 | lifecycle node, supervisor, params ↔ `Config`, URDF → kinematics, black box, launch, configs | ROS wiring, parameters, a new robot config |
 | `lo_gtsam_adapter` | ROS 2 + GTSAM | `toBetweenFactor`, `ChainTracker`, `lo_graph_demo` | how a backend consumes factors |
+| `lo_lio_example` | ROS 2 + GTSAM | example LIO backend: Livox IMU preintegration + STRIDE factors, fixed-lag iSAM2, `lio_offline`, `lio_node` (I51) | fusing STRIDE with an IMU |
 | `lo_tools` | ROS 2 | `lo_replay`, `evaluate.py`, `bag_suite.py`, fault injector, soak, launcher GUI | measuring anything on bags |
 | `lo_sim` | ROS 2 + Gazebo | sensor rig, world generator, `KinematicRig` plugin | live demo / end-to-end runs |
 
@@ -203,7 +204,7 @@ Build outputs: `build/ install/ log/` (Release), `build_<san>/ install_<san>/ lo
 | a registration / integrity threshold | `config/config.hpp` (defaults) + `lo_ros/config/*.yaml` | `test.sh`, then `bag_suite.py` before/after |
 | covariance scaling (κ, floor, λ_min) | `integrity/`, [TUNING.md](TUNING.md) | NEES and false accepts on the 25-bag suite |
 | a new robot | `lo_ros/config/robot_template.yaml`, [INTEGRATION.md](INTEGRATION.md) | `live_check.sh` on its bags |
-| a backend consuming factors | `lo_gtsam_adapter/adapter.hpp`, `examples/minimal_backend` | `scripts/check_consumer.sh` |
+| a backend consuming factors | `lo_gtsam_adapter/adapter.hpp`, `examples/minimal_backend`, `lo_lio_example` (IMU fusion) | `scripts/check_consumer.sh`, `benchmarks/grandtour/lio_sweep.py` |
 | a new fault case | `lo_synth/src/scene.cpp` / `simulator.cpp`, `faultSuiteNames()` | `test.sh --packages-select lo_synth` |
 | small_gicp behaviour | a new `patches/small_gicp/*.patch` (never edit vendored code), [SMALL_GICP.md](SMALL_GICP.md) | full `test.sh` + determinism hash |
 | a ROS topic / param | `lo_ros/src/lo_node.cpp`, `params.cpp` | `test_params`, `live_check.sh` |
