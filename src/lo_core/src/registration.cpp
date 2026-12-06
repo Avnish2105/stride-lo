@@ -55,6 +55,10 @@ Registration::Registration(const Config & cfg, std::size_t capacity)
 : cfg_(cfg)
 {
   factors_.reserve(capacity);
+  long_factors_.reserve(cfg.long_map.enable ?
+    static_cast<std::size_t>(cfg.limits.long_map_reg_points) + 1 : 1);
+  long_params_.min_cos = cfg.gicp.orientation_min_cos;
+  long_params_.min_consistency = cfg.gicp.normal_consistency_min;
   params_.min_cos = cfg.gicp.orientation_min_cos;
   params_.min_consistency = cfg.gicp.normal_consistency_min;
   reduction_.num_threads = cfg.threads.num_threads;
@@ -192,6 +196,119 @@ AlignResult Registration::align(
   out.converged = conv && out.numerical_ok && !out.blowup;
   out.T = T;
   collectStats(cloud, out);
+  return out;
+}
+
+Mat6 Registration::planeHessianLong(std::size_t n, int & inliers) const
+{
+  constexpr int kMaxThreads = 64;
+  Mat6 parts[kMaxThreads];
+  int counts[kMaxThreads];
+  const int threads = std::clamp(cfg_.threads.num_threads, 1, kMaxThreads);
+  for (int t = 0; t < threads; ++t) {parts[t].setZero(); counts[t] = 0;}
+  const int team = parallelBlocks(static_cast<std::int64_t>(n), threads,
+    [&](std::int64_t begin, std::int64_t end, int t) {
+      Mat6 sum = Mat6::Zero();
+      int c = 0;
+      for (std::int64_t i = begin; i < end; ++i) {
+        const LongGicpFactor & f = long_factors_[static_cast<std::size_t>(i)];
+        if (!f.inlier()) {continue;}
+        sum += f.weight * f.jp * f.jp.transpose();
+        ++c;
+      }
+      parts[t] = sum;
+      counts[t] = c;
+    });
+  Mat6 total = Mat6::Zero();
+  inliers = 0;
+  for (int t = 0; t < team; ++t) {total += parts[t]; inliers += counts[t];}
+  return total;
+}
+
+LongAlignResult Registration::alignLong(
+  const LocalMap & recent, const LongMap & longmap, const Cloud & cloud, const SE3 & T_r,
+  double tau, double L, const Vec3 & position)
+{
+  LongAlignResult out;
+  out.T = T_r;
+  const std::size_t total = cloud.size();
+  const auto cap = static_cast<std::size_t>(std::max(1, cfg_.limits.long_map_reg_points));
+  if (total == 0 || recent.fine().size() == 0) {return out;}
+  long_src_.cloud = &cloud;
+  long_src_.stride = (total + cap - 1) / cap;
+  const std::size_t n = total / long_src_.stride;
+  long_target_.recent = &recent.fine();
+  long_target_.longmap = &longmap;
+  long_target_.gate2 = tau * tau;
+  long_target_.position = position;
+  long_target_.association = cfg_.long_map.association;
+  long_params_.kernel_c = std::max(1e-3, cfg_.kernel.scale_ratio * tau);
+  long_params_.reuse = false;
+  long_factors_.resize(n, LongGicpFactor(LongGicpFactor::Setting{&long_params_}));
+  for (auto & f : long_factors_) {f.params = &long_params_;}
+  out.num_points = static_cast<int>(n);
+
+  const auto & lc = cfg_.long_map;
+  const double step_t = cfg_.integrity.step_max_trans;
+  const double step_r = cfg_.integrity.step_max_rot_deg * kDegToRad;
+  const int dummy_tree = 0;
+  const int dummy_rejector = 0;
+  SE3 T = T_r;
+  int it = 0;
+  for (; it < lc.iters; ++it) {
+    auto [H, b, e] = reduction_.linearize(long_target_, long_src_, dummy_tree, dummy_rejector,
+      toIsometry(T), long_factors_);
+    (void)e;
+    if (it == 0) {
+      int nl = 0;
+      for (const auto & f : long_factors_) {if (f.kind == LongGicpFactor::LONG) {++nl;}}
+      out.long_overlap = nl;
+      if (nl < lc.min_long_corr || nl < lc.min_long_ratio * static_cast<double>(n)) {
+        return out;   // not attempted: too little long-map overlap
+      }
+      out.attempted = true;
+    }
+    if (!H.allFinite() || !b.allFinite()) {out.numerical_ok = false; break;}
+    int inliers = 0;
+    const Mat6 Hp = planeHessianLong(n, inliers);
+    const DegeneracyInfo d = analyzeDegeneracy(Hp, L, std::max(inliers, 1),
+      cfg_.degeneracy.lambda_min, cfg_.degeneracy.max_directions);
+    if (!d.valid) {out.numerical_ok = false; break;}
+    const Vec6 delta = projectedStep(H, b, d, cfg_.gicp.damping);
+    out.H = H;
+    out.Hp = Hp;
+    out.degeneracy = d;
+    if (!delta.allFinite()) {out.numerical_ok = false; break;}
+    const double dr = delta.head<3>().norm();
+    const double dt = delta.tail<3>().norm();
+    if (dt > step_t || dr > step_r) {out.blowup = true; break;}
+    T = T * expRT(delta);
+    if (dr < cfg_.gicp.rot_eps && dt < cfg_.gicp.trans_eps) {
+      out.converged = true;
+      ++it;
+      break;
+    }
+    if ((dr < 10.0 * cfg_.gicp.rot_eps && dt < 10.0 * cfg_.gicp.trans_eps) ||
+      it + 1 >= std::max(1, lc.iters - 3))
+    {
+      long_params_.reuse = true;
+    }
+  }
+  long_params_.reuse = false;
+  out.iterations = it;
+  out.T = T;
+  int inl = 0, nl = 0;
+  double sum_wm = 0.0;
+  for (const auto & f : long_factors_) {
+    if (!f.inlier()) {continue;}
+    ++inl;
+    if (f.kind == LongGicpFactor::LONG) {++nl;}
+    sum_wm += f.weight * f.maha2;
+  }
+  out.num_inliers = inl;
+  out.long_inliers = nl;
+  out.sum_weighted_maha = sum_wm;
+  out.converged = out.converged && out.numerical_ok && !out.blowup;
   return out;
 }
 

@@ -26,6 +26,8 @@
 #include <string>
 #include <vector>
 
+#include <sys/resource.h>
+
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include <lo_msgs/msg/lo_factor.hpp>
@@ -60,6 +62,7 @@ struct Args
   std::string gt_topic = "/ground_truth/odom";
   std::string fastlio_topic = "/Odometry";
   bool verbose = false;
+  std::string scan_log;   ///< per-scan CSV (timing + long-map decision)
 };
 
 void usage()
@@ -68,7 +71,7 @@ void usage()
     "lo_replay --bag DIR [--robot anymal_c|default|stride_rig] [--out DIR] [--config FILE]...\n"
     "          [--set name=value]... [--requests-from TOPIC | --requests-imu TOPIC [--request-rate HZ]]\n"
     "          [--request-latency S] [--start S] [--duration S] [--arrival bag|stamp] [--gt TOPIC]\n"
-    "          [--verbose]\n"
+    "          [--verbose] [--scan-log FILE]\n"
     "  --request-latency S: deliver --requests-from requests at stamp + S (a backend that publishes\n"
     "                       NodeRequest at node creation) instead of their bag receive time\n");
 }
@@ -115,6 +118,7 @@ int main(int argc, char ** argv)
     else if (s == "--arrival") {a.arrival = next();}
     else if (s == "--gt") {a.gt_topic = next();}
     else if (s == "--verbose") {a.verbose = true;}
+    else if (s == "--scan-log") {a.scan_log = next();}
     else {usage(); return 2;}
   }
   if (a.bag.empty()) {usage(); return 2;}
@@ -265,24 +269,50 @@ int main(int argc, char ** argv)
   lo::TimeNs t_first = -1, next_request = -1;
   const lo::TimeNs req_period = lo::fromSec(1.0 / a.request_rate);
   rclcpp::Serialization<lo_msgs::msg::LoFactor> ser_factor;
+  // The CDR serializer skips alignment padding without writing it, so a fresh buffer hashes
+  // whatever the allocator returned (same values, different hash; main 9e157da, I42 there).
+  // Serialize into one reused buffer that is zeroed first, so padding is always 0.
+  rclcpp::SerializedMessage sm(4096);
   const auto wall0 = std::chrono::steady_clock::now();
 
   auto write_factors = [&](const lo::FactorList & list) {
       for (const lo::FactorOut & f : list) {
         const auto m = lo_ros::toMsg(f);
         writer.write(m, "/stride_lo/factor", rclcpp::Time(f.t_j, RCL_ROS_TIME));
-        rclcpp::SerializedMessage sm;
+        auto & raw_sm = sm.get_rcl_serialized_message();
+        std::memset(raw_sm.buffer, 0, raw_sm.buffer_capacity);
         ser_factor.serialize_message(&m, &sm);
         out_hash = fnv(out_hash, sm.get_rcl_serialized_message().buffer, sm.size());
         ++factors;
       }
     };
 
+  std::FILE * scan_log = nullptr;
+  if (!a.scan_log.empty()) {
+    scan_log = std::fopen(a.scan_log.c_str(), "w");
+    if (scan_log) {
+      std::fprintf(scan_log, "t_ref,verdict,total_ms,long_ms,long_status,long_overlap,long_inliers,"
+        "long_chi2,raw_t,raw_r_deg,applied_t,applied_r_deg,conflict_ratio,dynamic_ratio,inserted,"
+        "flushed,failed_submap,num_degenerate\n");
+    }
+  }
+  std::vector<double> scan_ms;
+  scan_ms.reserve(1 << 16);
   auto process_pending = [&]() {
       if (!pending) {return;}
       const lo::RawScan scan = lo_ros::toRawScan(*pending, raw);
       const lo::ScanResult & r = pipeline.process(scan, pending_arrival);
       ++scans;
+      scan_ms.push_back(r.timings.total);
+      if (scan_log) {
+        std::fprintf(scan_log, "%.6f,%s,%.3f,%.3f,%s,%d,%d,%.4g,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%d,%d,%d,%d\n",
+          lo::toSec(r.t_ref), lo::toString(r.verdict), r.timings.total, r.timings.long_map,
+          lo::toString(static_cast<lo::LongStatus>(r.long_status)), r.long_overlap, r.long_inliers,
+          r.long_chi2, r.long_delta_raw.tail<3>().norm(), r.long_delta_raw.head<3>().norm() * lo::kRadToDeg,
+          r.long_delta_applied.tail<3>().norm(), r.long_delta_applied.head<3>().norm() * lo::kRadToDeg,
+          r.long_conflict_ratio, r.long_dynamic_ratio, r.long_inserted ? 1 : 0, r.long_flushed ? 1 : 0,
+          r.long_failed_submap, r.num_degenerate);
+      }
       write_factors(r.factors);
       if (r.pose_valid) {
         const auto o = lo_ros::toOdometry(r, "stride_odom", frame_base);
@@ -414,7 +444,18 @@ int main(int argc, char ** argv)
   process_pending();
   if (inject_requests) {inject_until(std::numeric_limits<lo::TimeNs>::max() / 2);}
   writer.close();
+  if (scan_log) {std::fclose(scan_log);}
   pipeline.updatePercentiles();
+  auto whole_pct = [&](double p) {
+      if (scan_ms.empty()) {return 0.0;}
+      std::vector<double> v = scan_ms;
+      const auto k = static_cast<std::size_t>(std::lround(p * static_cast<double>(v.size() - 1)));
+      std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(k), v.end());
+      return v[k];
+    };
+  struct rusage ru {};
+  getrusage(RUSAGE_SELF, &ru);
+  const double peak_rss_mb = static_cast<double>(ru.ru_maxrss) / 1024.0;   // Linux: kB
   const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
   const lo::Diagnostics & d = pipeline.diagnostics();
 
@@ -441,7 +482,21 @@ int main(int argc, char ** argv)
     js << (first ? "" : ", ") << "\"" << lo::toString(static_cast<lo::RejectReason>(r)) << "\": " << d.reject_reasons[r];
     first = false;
   }
-  js << "},\n  \"wall_s\": " << wall << "\n}\n";
+  js << "},\n  \"timing_all_p50_ms\": " << whole_pct(0.5) << ", \"timing_all_p99_ms\": "
+     << whole_pct(0.99) << ", \"peak_rss_mb\": " << peak_rss_mb << ",\n";
+  if (cfg.long_map.enable) {
+    js << "  \"long_map\": {\"flushes\": " << d.long_flushes << ", \"resets\": " << d.long_resets
+       << ", \"inserted\": " << d.long_inserted << ", \"voxels_end\": " << d.long_voxels
+       << ", \"promoted_end\": " << d.long_promoted << ", \"status\": {";
+    bool f1 = true;
+    for (std::size_t k = 0; k < d.long_status.size(); ++k) {
+      js << (f1 ? "" : ", ") << "\"" << lo::toString(static_cast<lo::LongStatus>(k)) << "\": "
+         << d.long_status[k];
+      f1 = false;
+    }
+    js << "}},\n";
+  }
+  js << "  \"wall_s\": " << wall << "\n}\n";
   js.close();
   std::printf("lo_replay: %" PRIu64 " scans, %" PRIu64 " factors (acc %" PRIu64 " deg %" PRIu64 " rej %" PRIu64
     "), losts %" PRIu64 ", chain breaks %" PRIu64 ", t_med %.1f ms p99 %.1f ms, %.1f s wall, output %s\n",

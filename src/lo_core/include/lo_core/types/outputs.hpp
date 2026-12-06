@@ -49,7 +49,7 @@ struct FactorList
 struct StageTimings
 {
   double validate{0}, self_filter{0}, downsample{0}, deskew{0}, covariance{0}, seed{0},
-    registration{0}, integrity{0}, map{0}, emit{0}, total{0};
+    registration{0}, integrity{0}, map{0}, emit{0}, total{0}, long_map{0};
 };
 
 struct ScanResult
@@ -92,6 +92,18 @@ struct ScanResult
   double imu_head_ms{0};          ///< newest IMU sample - t_ref [ms] (debug)
   double scan_end_ms{0};          ///< scan end - t_ref [ms] (debug)
   StageTimings timings;
+  // long map (I53; long_status 0 = off / not eligible)
+  std::uint8_t long_status{0};    ///< lo::LongStatus
+  bool long_inserted{false};      ///< scan was added to the long map (clean)
+  bool long_flushed{false};       ///< watchdog flushed the long map on this scan
+  int long_overlap{0};            ///< long-only correspondences at T_r
+  int long_inliers{0};
+  double long_chi2{0};
+  Vec6 long_delta_raw{Vec6::Zero()};      ///< log(T_r^-1 T_l) [rot, trans]
+  Vec6 long_delta_applied{Vec6::Zero()};
+  int long_failed_submap{-1};
+  double long_conflict_ratio{0};  ///< free-space conflicts of the last carving
+  double long_dynamic_ratio{0};   ///< misses per ray of the last carving
 };
 
 }  // namespace lo

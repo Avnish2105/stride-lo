@@ -108,6 +108,7 @@ bool Scene::raycast(const Vec3 & o, const Vec3 & d, double min_range, double max
   bool found = false;
   double s = 0.0;
   for (const auto & b : boxes) {
+    if (t < b.t_from || t >= b.t_to) {continue;}
     if (rayBox(b, o, d, min_range, best, s)) {best = s; refl = b.reflectivity; found = true;}
   }
   for (const auto & c : cylinders) {

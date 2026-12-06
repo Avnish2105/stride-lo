@@ -44,6 +44,8 @@ Pipeline::Pipeline(
   bias_(cfg),
   sm_(cfg),
   emitter_(cfg, static_cast<std::size_t>(cfg.limits.max_registration_points), ext.T_base_lidar),
+  long_map_(cfg),
+  long_gate_(cfg),
   scan_offset_(fromSec(cfg.scan.time_offset)),
   imu_offset_(fromSec(cfg.imu.time_offset)),
   residuals_(static_cast<std::size_t>(cfg.integrity.residual_window)),
@@ -242,7 +244,10 @@ void Pipeline::reject(RejectReason reason, bool)
   const TimeNs t = res_.t_ref;
   if (before == HealthState::TRACKING || before == HealthState::DEGRADED) {
     sm_.onVerdict(Verdict::REJECT, t);
-    if (sm_.state() == HealthState::LOST) {just_lost_ = true;}
+    if (sm_.state() == HealthState::LOST) {
+      just_lost_ = true;
+      if (long_map_.enabled()) {flushLongMap(false, t);}
+    }
   } else if (before == HealthState::LOST) {
     sm_.onScanWhileLost(t);
   }
@@ -280,6 +285,10 @@ void Pipeline::startChain(TimeNs t_ref)
 {
   chain_id_ = static_cast<std::uint64_t>(t_ref);
   emitter_.startChain(chain_id_);
+  if (long_map_.enabled()) {
+    flushLongMap(false, t_ref);
+    has_pp_ = false;
+  }
 }
 
 void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_range,
@@ -534,7 +543,7 @@ void Pipeline::handleTracking(
       startChain(t_ref);
     }
   }
-  const SE3 T = a.T;
+  SE3 T = a.T;
   map_.touch(cloud_, T, t_ref);
 
   // covariance (docs/DESIGN.md "Covariance model", DECISIONS I4)
@@ -572,6 +581,7 @@ void Pipeline::handleTracking(
   // seed is gated (the gate trusts LO when the two disagree). One of them is wrong and STRIDE
   // cannot tell which: cover the difference (DECISIONS I49; GrandTour: single scans 50-250 mm
   // off while GT and the robot estimator agreed). Translation only, only ever inflates.
+  bool graph_inflated = false;
   if (has_prev_ && !graph_.empty()) {
     SE3 Ga, Gb;
     if (graph_.poseAt(t_prev_, Ga) && graph_.poseAt(t_ref, Gb)) {
@@ -579,10 +589,23 @@ void Pipeline::handleTracking(
       const double e = ((T_prev_.inverse() * T).translation() - d_graph.translation()).norm();
       res_.graph_dev_m = e;
       if (cfg_.cov.graph_check_min > 0.0 && e > cfg_.cov.graph_check_min) {
+        graph_inflated = true;
         const double st = cfg_.cov.graph_check_scale * e;
         cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
       }
     }
+  }
+
+  // Long map (I53, opt-in): may move T by a checked, rate-limited correction. Only a clean
+  // ACCEPT is eligible; every failed check leaves T_r and Σ_r (the emitter covers corrections).
+  bool long_clean = false;
+  if (long_map_.enabled()) {
+    t0 = WallClock::now();
+    const bool eligible = v.verdict == Verdict::ACCEPT && !recovering && !graph_inflated &&
+      !(v.flags & (flags::DESKEW_FALLBACK | flags::SENSOR_BLOCKED | flags::IMU_MISSING |
+      flags::GYRO_GATE_DISABLED)) && !((v.flags & flags::SEED_NO_GRAPH) && !graph_.empty());
+    if (eligible) {T = longMapStep(T, cov_lidar, a, t_ref, tau, median_range, long_clean);}
+    res_.timings.long_map = msSince(t0);
   }
 
   // S8
@@ -592,6 +615,7 @@ void Pipeline::handleTracking(
   if (!(v.flags & (flags::DESKEW_FALLBACK | flags::IMU_MISSING))) {
     maybeInsert(T, t_ref, v.verdict, a.degeneracy.num_degenerate);
   }
+  if (long_clean) {longMapInsert(T, t_ref);}
   res_.timings.map = msSince(t0);
 
   // S9: this scan becomes a potential graph frame. Request answers (also for requests that
@@ -616,6 +640,14 @@ void Pipeline::handleTracking(
   updateMotionModels(T, t_ref, seed);
   residuals_.push(a.residual_rms);
   updateBias(T, t_ref, imu_usable);
+  if (long_map_.enabled()) {
+    if (has_prev_) {
+      path_len_ += (T_prev_.inverse() * T).translation().norm();
+      T_pp_ = T_prev_;
+      t_pp_ = t_prev_;
+      has_pp_ = true;
+    }
+  }
   T_prev_ = T;
   t_prev_ = t_ref;
   has_prev_ = true;
@@ -712,6 +744,100 @@ void Pipeline::maybeInsert(const SE3 & T, TimeNs t_ref, Verdict v, int num_degen
   res_.map_updated = true;
 }
 
+SE3 Pipeline::longMapStep(const SE3 & T_r, const Mat6 & cov_r, const AlignResult & a,
+  TimeNs t_ref, double tau, double L, bool & clean)
+{
+  clean = false;
+  long_map_.tickBlacklists();
+  const double step = has_prev_ ? (T_prev_.inverse() * T_r).translation().norm() : 0.0;
+  long_map_.prepareQuery(path_len_ + step);
+  const bool carve_recent = t_ref - last_carve_t_ <= kNsPerSec;
+  res_.long_conflict_ratio = carve_recent && last_carve_.rays > 0 ?
+    static_cast<double>(last_carve_.conflict_rays) / last_carve_.rays : 0.0;
+  res_.long_dynamic_ratio = carve_recent && last_carve_.rays > 0 ?
+    static_cast<double>(last_carve_.misses) / last_carve_.rays : 0.0;
+  LongStatus st;
+  SE3 T = T_r;
+  if (long_gate_.inCooldown(t_ref)) {
+    res_.long_status = static_cast<std::uint8_t>(LongStatus::COOLDOWN);
+    return T;   // not clean: nothing is rebuilt until the cooldown ends
+  }
+  if (long_map_.promotedCount() == 0) {
+    st = LongStatus::EMPTY;
+  } else if (carve_recent && long_gate_.suspended(last_carve_)) {
+    res_.long_status = static_cast<std::uint8_t>(LongStatus::SUSPENDED);
+    return T;   // dynamic scene: neither use nor feed the long map
+  } else {
+    const LongAlignResult l = reg_.alignLong(map_, long_map_, cloud_, T_r, tau, L,
+      T_r.translation());
+    res_.long_overlap = l.long_overlap;
+    res_.long_inliers = l.long_inliers;
+    if (!l.attempted) {
+      st = LongStatus::NO_OVERLAP;
+    } else {
+      SE3 T_pred;
+      bool has_pred = false;
+      if (has_prev_ && has_pp_ && t_prev_ > t_pp_) {
+        const double r = toSec(t_ref - t_prev_) / toSec(t_prev_ - t_pp_);
+        if (r > 0.0 && r <= 3.0) {
+          T_pred = T_prev_ * expRT(r * logRT(T_pp_.inverse() * T_prev_));
+          has_pred = true;
+        }
+      }
+      const LongDecision d = long_gate_.decide(l, reg_, long_map_, T_r, cov_r, a.degeneracy, tau,
+        has_pred, T_pred);
+      st = d.status;
+      res_.long_chi2 = d.chi2;
+      res_.long_delta_raw = d.delta_raw;
+      res_.long_delta_applied = d.delta_applied;
+      res_.long_failed_submap = d.failed_submap;
+      if (st == LongStatus::USED) {
+        T = T_r * expRT(d.delta_applied);
+        corr_rot_cum_ += d.delta_applied.head<3>().norm();
+        corr_trans_cum_ += d.delta_applied.tail<3>().norm();
+      }
+      long_gate_.evaluateProbation(reg_, long_map_, T, tau);
+      if (long_gate_.watchdog(d, T_r.so3())) {
+        flushLongMap(true, t_ref);
+        res_.long_flushed = true;
+        res_.long_status = static_cast<std::uint8_t>(st);
+        return T_r;   // never keep a correction from a map that is being flushed
+      }
+    }
+  }
+  res_.long_status = static_cast<std::uint8_t>(st);
+  clean = st == LongStatus::EMPTY || st == LongStatus::NO_OVERLAP || st == LongStatus::USED;
+  return T;
+}
+
+void Pipeline::longMapInsert(const SE3 & T, TimeNs t_ref)
+{
+  long_map_.updateSubmap(t_ref, T, path_len_ + (has_prev_ ?
+    (T_prev_.inverse() * T).translation().norm() : 0.0));
+  last_carve_ = long_map_.carve(cloud_, T);
+  last_carve_t_ = t_ref;
+  long_map_.insert(cloud_, T, t_ref);
+  if (t_ref - last_long_maintain_ >= kNsPerSec) {
+    long_map_.maintain(t_ref);
+    last_long_maintain_ = t_ref;
+  }
+  res_.long_inserted = true;
+  ++diag_.long_inserted;
+}
+
+void Pipeline::flushLongMap(bool watchdog, TimeNs t)
+{
+  long_map_.flush();
+  if (watchdog) {
+    long_gate_.noteFlush(t);
+    ++diag_.long_flushes;
+  } else {
+    long_gate_.reset();
+    ++diag_.long_resets;
+  }
+  last_carve_ = CarveStats{};
+}
+
 void Pipeline::updatePercentiles()
 {
   diag_.timing_median_ms = timings_.median();
@@ -748,6 +874,11 @@ void Pipeline::fillDiagnostics()
   diag_.last_flags = res_.flags;
   diag_.last_num_degenerate = res_.num_degenerate;
   if (!res_.factors.empty()) {diag_.last_eigenvalues = res_.factors.back().hessian_eigenvalues;}
+  if (long_map_.enabled()) {
+    ++diag_.long_status[res_.long_status];
+    diag_.long_voxels = long_map_.size();
+    diag_.long_promoted = long_map_.promotedCount();
+  }
 }
 
 FrameRecord & Pipeline::recordFrame(TimeNs t_ref, const SE3 & T, const Mat6 & cov_lidar)
@@ -755,6 +886,8 @@ FrameRecord & Pipeline::recordFrame(TimeNs t_ref, const SE3 & T, const Mat6 & co
   FrameRecord & rec = emitter_.newRecord();
   rec.T_odom_lidar = T;
   rec.cov_lidar = cov_lidar;
+  rec.corr_rot = corr_rot_cum_;
+  rec.corr_trans = corr_trans_cum_;
   rec.setMotion(res_.t_start, res_.t_end, t_ref, fromSec(cfg_.emit.request_tolerance), v_deskew_,
     deskew_.lever(), [this](double dt) {return deskew_.rotationAt(dt);});
   return rec;

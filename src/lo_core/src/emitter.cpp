@@ -24,6 +24,8 @@ Emitter::Emitter(const Config & cfg, std::size_t max_points, const SE3 & T_base_
 : request_mode_(cfg.emit.mode == "request"),
   gap_trans_per_s_(cfg.cov.gap_trans_per_s),
   gap_rot_per_s_(cfg.cov.gap_rot_deg_per_s * kDegToRad),
+  long_cov_scale_(cfg.long_map.enable ? cfg.long_map.cov_scale : 0.0),
+  lever_(T_base_lidar.translation().norm()),
   overlap_threshold_(cfg.emit.overlap_new_kf),
   coarse_ratio_(cfg.voxel.coarse_ratio),
   tolerance_(fromSec(cfg.emit.request_tolerance)),
@@ -220,6 +222,16 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
       f.covariance.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
       f.covariance.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
     }
+    // Long map (I53): every correction applied inside the factor span is a jump of the
+    // relative motion; cover it (isotropic, >= scale * delta delta^T). Off: never runs.
+    if (long_cov_scale_ > 0.0) {
+      const double dr = rec.corr_rot - last_.corr_rot;
+      const double dt = rec.corr_trans - last_.corr_trans + dr * lever_;
+      if (dr > 0.0 || dt > 0.0) {
+        f.covariance.topLeftCorner<3, 3>() += long_cov_scale_ * dr * dr * Mat3::Identity();
+        f.covariance.bottomRightCorner<3, 3>() += long_cov_scale_ * dt * dt * Mat3::Identity();
+      }
+    }
     f.covariance = 0.5 * (f.covariance + f.covariance.transpose());
   }
   if (f.flags & flags::WHOLE_FACTOR_MASK) {f.health = health::LOW_CONFIDENCE;}
@@ -235,6 +247,8 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
   last_.T_odom_base = T_odom_base;
   last_.cov = cov_base;
   last_.health = f.health;
+  last_.corr_rot = rec.corr_rot;
+  last_.corr_trans = rec.corr_trans;
   last_.rejects_before = rec.rejects_before;
   last_.recoveries = rec.recoveries;
   return produced;

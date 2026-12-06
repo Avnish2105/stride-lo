@@ -22,7 +22,7 @@ one() {
   if [ ! -f "$out/$n.summary.json" ]; then
     timeout 3600 ros2 run lo_tools bag_suite.py "$out" "$G/ros2/$n" --robot default \
       --config src/lo_ros/config/anymal_d_grandtour.yaml --requests-imu /livox/imu --request-rate 10 \
-      --gt /ground_truth/odom --keep "${args[@]}" > "$out/suite.log" 2>&1 || $P log "variant $NAME $n: FAILED"
+      --gt /ground_truth/odom --keep --scan-log "${args[@]}" > "$out/suite.log" 2>&1 || $P log "variant $NAME $n: FAILED"
   fi
   tt() { ros2 run lo_tools to_tum.py "$@" > /dev/null 2>&1; }
   [ -s "$B/stride_$NAME.tum" ] || tt "$out/$n" /stride_lo/factor "$B/stride_$NAME.tum" --factors

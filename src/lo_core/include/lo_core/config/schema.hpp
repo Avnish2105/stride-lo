@@ -28,6 +28,11 @@ void visitParams(Config & c, Visitor & v)
     "Fine map voxel pool");
   v.integer("limits.map_coarse_capacity", c.limits.map_coarse_capacity, 100, 2000000,
     "Coarse map voxel pool");
+  v.integer("limits.long_map_capacity", c.limits.long_map_capacity, 1, 20000000,
+    "Long-map voxel pool (allocated only with long_map.enable)");
+  v.integer("limits.long_map_submaps", c.limits.long_map_submaps, 2, 4096, "Long-map submap ring");
+  v.integer("limits.long_map_reg_points", c.limits.long_map_reg_points, 100, 200000,
+    "Points of the long-map registration");
   v.integer("limits.imu_buffer", c.limits.imu_buffer, 64, 100000, "IMU ring size");
   v.integer("limits.joint_buffer", c.limits.joint_buffer, 16, 100000, "Joint state ring size");
   v.integer("limits.graph_buffer", c.limits.graph_buffer, 16, 100000, "Graph odometry ring size");
@@ -207,6 +212,79 @@ void visitParams(Config & c, Visitor & v)
   v.integer("map.max_pts_voxel", c.map.max_pts_voxel, 1, 100000, "Contributions per voxel");
   v.number("map.radius", c.map.radius, 1.0, 10000.0, "Map radius crop [m]");
   v.number("map.ttl", c.map.ttl, 0.1, 3600.0, "Voxel time-to-live [s]");
+  // ---- long map (opt-in, docs/design/long_map.md) ----
+  v.boolean("long_map.enable", c.long_map.enable, "Use the safety-checked long-lived map tier");
+  v.number("long_map.horizon", c.long_map.horizon, 1.0, 3600.0, "Long-map memory [s]");
+  v.number("long_map.voxel", c.long_map.voxel, 0.05, 5.0, "Long-map leaf [m]");
+  v.number("long_map.submap_time", c.long_map.submap_time, 0.5, 600.0, "Submap length [s]");
+  v.number("long_map.submap_dist", c.long_map.submap_dist, 0.5, 1000.0, "Submap length [m]");
+  v.integer("long_map.max_pts_voxel", c.long_map.max_pts_voxel, 1, 100000, "Contributions per voxel");
+  v.integer("long_map.promote_min_scans", c.long_map.promote_min_scans, 1, 10000,
+    "Scans observing a voxel before it is used");
+  v.number("long_map.promote_min_span", c.long_map.promote_min_span, 0.0, 600.0,
+    "Time those observations must span [s]");
+  v.number("long_map.candidate_ttl", c.long_map.candidate_ttl, 0.1, 3600.0,
+    "Unpromoted voxels unseen this long are dropped [s]");
+  v.integer("long_map.carve_rays", c.long_map.carve_rays, 0, 100000, "Free-space rays per scan");
+  v.number("long_map.carve_max_range", c.long_map.carve_max_range, 0.1, 1000.0, "Ray length [m]");
+  v.integer("long_map.carve_margin_voxels", c.long_map.carve_margin_voxels, 0, 100,
+    "Rays stop this many voxels before the hit");
+  v.number("long_map.carve_margin_range", c.long_map.carve_margin_range, 0.0, 1.0,
+    "... plus this share of the range");
+  v.number("long_map.miss_ratio", c.long_map.miss_ratio, 0.0, 1000.0,
+    "Voxel unusable if misses > ratio * hits");
+  v.number("long_map.remove_ratio", c.long_map.remove_ratio, 0.0, 1000.0,
+    "Voxel removed if misses >= ratio * hits");
+  v.integer("long_map.min_misses", c.long_map.min_misses, 1, 100000, "Misses before the rules apply");
+  v.number("long_map.drift_rot_deg_per_100m", c.long_map.drift_rot_deg_per_100m, 0.0, 100.0,
+    "Drift model: heading per 100 m path [deg]");
+  v.number("long_map.drift_trans_per_100m", c.long_map.drift_trans_per_100m, 0.0, 100.0,
+    "Drift model: translation per 100 m path [m]");
+  v.integer("long_map.min_long_corr", c.long_map.min_long_corr, 1, 1000000,
+    "Long-only correspondences needed");
+  v.number("long_map.min_long_ratio", c.long_map.min_long_ratio, 0.0, 1.0,
+    "Long-only correspondences needed (share)");
+  v.integer("long_map.iters", c.long_map.iters, 1, 100, "Long-map Gauss-Newton iterations");
+  v.integer("long_map.association", c.long_map.association, 0, 2,
+    "0 recent_first, 1 nearest, 2 long_first");
+  v.number("long_map.inlier_min", c.long_map.inlier_min, 0.0, 1.0, "Two-tier inlier ratio");
+  v.number("long_map.bias_min", c.long_map.bias_min, 0.0, 10.0, "Per-submap bias limit [m]");
+  v.number("long_map.bias_sigma", c.long_map.bias_sigma, 0.0, 100.0,
+    "Per-submap bias limit [standard errors]");
+  v.number("long_map.submap_inlier_min", c.long_map.submap_inlier_min, 0.0, 1.0,
+    "Per-submap inlier ratio");
+  v.integer("long_map.submap_min_corr", c.long_map.submap_min_corr, 1, 1000000,
+    "Correspondences for a per-submap verdict");
+  v.integer("long_map.blacklist_scans", c.long_map.blacklist_scans, 0, 1000000,
+    "Failed submap disabled for [scans]");
+  v.integer("long_map.readmit_passes", c.long_map.readmit_passes, 0, 1000000,
+    "Consecutive passes to readmit a submap");
+  v.number("long_map.chi2", c.long_map.chi2, 0.0, 1e6, "Consistency gate (chi^2, 6 dof)");
+  v.number("long_map.cv_gate_trans", c.long_map.cv_gate_trans, 0.0, 100.0, "Motion prior gate [m]");
+  v.number("long_map.cv_gate_rot_deg", c.long_map.cv_gate_rot_deg, 0.0, 180.0,
+    "Motion prior gate [deg]");
+  v.number("long_map.gain", c.long_map.gain, 0.0, 1.0,
+    "Share of the projected disagreement applied per scan");
+  v.number("long_map.max_corr_trans", c.long_map.max_corr_trans, 0.0, 10.0,
+    "Largest correction per scan [m]");
+  v.number("long_map.max_corr_rot_deg", c.long_map.max_corr_rot_deg, 0.0, 180.0,
+    "Largest correction per scan [deg]");
+  v.number("long_map.cov_scale", c.long_map.cov_scale, 0.0, 1e6, "Sigma += scale * correction^2");
+  v.integer("long_map.watchdog_window", c.long_map.watchdog_window, 1, 100000, "Watchdog window [scans]");
+  v.number("long_map.watchdog_trans", c.long_map.watchdog_trans, 0.0, 1000.0,
+    "Summed disagreement before a flush [m]");
+  v.number("long_map.watchdog_rot_deg", c.long_map.watchdog_rot_deg, 0.0, 3600.0,
+    "Summed disagreement before a flush [deg]");
+  v.number("long_map.watchdog_fail_ratio", c.long_map.watchdog_fail_ratio, 0.0, 1.0,
+    "Gate failure share before a flush");
+  v.integer("long_map.watchdog_min_attempts", c.long_map.watchdog_min_attempts, 1, 100000,
+    "Attempts before the failure share counts");
+  v.number("long_map.flush_cooldown", c.long_map.flush_cooldown, 0.0, 3600.0,
+    "No long-map use after a flush [s]");
+  v.number("long_map.scene_overlap_drop", c.long_map.scene_overlap_drop, 0.0, 1.0,
+    "Suspend if overlap < this * running median");
+  v.number("long_map.scene_conflict_ratio", c.long_map.scene_conflict_ratio, 0.0, 1.0,
+    "Suspend if this share of rays cross usable voxels");
   v.choice("emit.mode", c.emit.mode, {"overlap", "request"}, "Keyframe trigger");
   v.number("emit.overlap_new_kf", c.emit.overlap_new_kf, 0.0, 1.0, "Emit below this overlap");
   v.number("emit.request_tolerance", c.emit.request_tolerance, 0.0, 1.0,

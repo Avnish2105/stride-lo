@@ -90,6 +90,18 @@ int main(int argc, char ** argv)
       static_cast<unsigned long long>(d.deskew_fallbacks),
       static_cast<unsigned long long>(d.blocked_scans),
       static_cast<unsigned long long>(d.joints_missing_scans));
+    if (cfg.long_map.enable) {
+      std::printf("               long map: flushes=%llu resets=%llu inserted=%llu voxels=%zu promoted=%zu |",
+        static_cast<unsigned long long>(d.long_flushes), static_cast<unsigned long long>(d.long_resets),
+        static_cast<unsigned long long>(d.long_inserted), d.long_voxels, d.long_promoted);
+      for (std::size_t k = 0; k < d.long_status.size(); ++k) {
+        if (d.long_status[k]) {
+          std::printf(" %s=%llu", lo::toString(static_cast<lo::LongStatus>(k)),
+            static_cast<unsigned long long>(d.long_status[k]));
+        }
+      }
+      std::printf("\n");
+    }
     total_false += out.metrics.false_accepts;
   }
   return total_false == 0 ? 0 : 1;

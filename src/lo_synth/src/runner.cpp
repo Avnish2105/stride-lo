@@ -90,6 +90,7 @@ public:
         dpos_mm, err_mm, r.eigenvalues[0], r.timings.total);
     }
     if (opt_.on_scan) {opt_.on_scan(r);}
+    if (opt_.on_scan_pipeline) {opt_.on_scan_pipeline(p_, r);}
   }
 
 private:

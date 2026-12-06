@@ -27,6 +27,9 @@ struct Config
     int request_buffer = 64;               ///< pending node requests
     int frame_records = 8;                 ///< accepted scans kept to answer late requests
     int timing_window = 600;               ///< scans kept for timing percentiles
+    int long_map_capacity = 400000;        ///< long-map voxels (allocated only if enabled)
+    int long_map_submaps = 64;             ///< long-map submap records (ring)
+    int long_map_reg_points = 4000;        ///< points used by the long-map registration
   } limits;
 
   struct Threads
@@ -221,6 +224,58 @@ struct Config
     double radius = 80.0;                  ///< [m]
     double ttl = 30.0;                     ///< unseen voxels removed after this [s]
   } map;
+
+  /// Long-lived, safety-checked second map tier (docs/design/long_map.md, DECISIONS I53).
+  /// Off by default: with enable = false nothing below is used and the output is unchanged.
+  struct LongMap
+  {
+    bool enable = false;
+    double horizon = 300.0;                ///< submaps older than this are dropped [s]
+    double voxel = 0.4;                    ///< long-map leaf [m] (fixed, not re-binned)
+    double submap_time = 15.0;             ///< new submap after this time [s]
+    double submap_dist = 15.0;             ///< ... or this path length [m]
+    int max_pts_voxel = 20;
+    int promote_min_scans = 5;             ///< persistence filter: scans observing a voxel
+    double promote_min_span = 3.0;         ///< ... spanning at least this [s]
+    double candidate_ttl = 10.0;           ///< unpromoted voxels unseen this long are dropped [s]
+    int carve_rays = 512;                  ///< free-space rays per clean scan
+    double carve_max_range = 40.0;         ///< [m]
+    int carve_margin_voxels = 1;           ///< rays stop this many voxels before the hit
+    double carve_margin_range = 0.01;      ///< ... plus this share of the range
+    double miss_ratio = 0.5;               ///< voxel unusable if misses > ratio * hits
+    double remove_ratio = 2.0;             ///< voxel removed if misses >= ratio * hits
+    int min_misses = 3;                    ///< misses needed before either rule applies
+    double drift_rot_deg_per_100m = 0.66;  ///< drift model: heading [deg / 100 m path]
+    double drift_trans_per_100m = 1.0;     ///< drift model: translation [m / 100 m path]
+    int min_long_corr = 300;               ///< long-only correspondences needed to use it
+    double min_long_ratio = 0.05;          ///< ... as a share of the subsampled cloud
+    int iters = 8;                         ///< long-map Gauss-Newton iterations
+    /// Association: 0 recent_first (long map only where the recent map has nothing), 1 nearest
+    /// voxel of either tier, 2 long_first (a usable long voxel wins, like a persistent map).
+    int association = 2;
+    double inlier_min = 0.5;               ///< inlier ratio of the two-tier registration
+    double bias_min = 0.02;                ///< per-submap residual bias limit [m]
+    double bias_sigma = 3.0;               ///< ... and in standard errors
+    double submap_inlier_min = 0.5;        ///< per-submap long-correspondence inlier ratio
+    int submap_min_corr = 30;              ///< correspondences for a per-submap verdict
+    int blacklist_scans = 50;              ///< failed submap disabled this many scans
+    int readmit_passes = 5;                ///< consecutive passes needed to come back
+    double chi2 = 22.46;                   ///< consistency gate (6 dof, p = 0.999)
+    double cv_gate_trans = 0.1;            ///< motion prior gate [m]
+    double cv_gate_rot_deg = 2.0;
+    double gain = 0.25;                    ///< share of the projected disagreement applied per scan
+    double max_corr_trans = 0.005;         ///< largest correction per scan [m]
+    double max_corr_rot_deg = 0.05;        ///< largest correction per scan [deg]
+    double cov_scale = 9.0;                ///< Σ += scale * correction^2 (9 = 3 sigma)
+    int watchdog_window = 100;             ///< scans
+    double watchdog_trans = 0.3;           ///< |net applied correction| over the window before a flush [m]
+    double watchdog_rot_deg = 3.0;         ///< (a 2 deg drift correction at the clamp takes 40 scans)
+    double watchdog_fail_ratio = 0.3;      ///< gate failures / attempts before a flush
+    int watchdog_min_attempts = 20;
+    double flush_cooldown = 10.0;          ///< no long-map use or insert after a flush [s]
+    double scene_overlap_drop = 0.5;       ///< suspend if overlap < this * its running median
+    double scene_conflict_ratio = 0.2;     ///< suspend if this share of rays cross usable voxels
+  } long_map;
 
   struct Emit
   {

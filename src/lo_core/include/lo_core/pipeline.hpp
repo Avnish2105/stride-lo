@@ -17,7 +17,9 @@
 #include "lo_core/deskew/deskew.hpp"
 #include "lo_core/deskew/imu_buffer.hpp"
 #include "lo_core/emit/emitter.hpp"
+#include "lo_core/integrity/long_map_gate.hpp"
 #include "lo_core/map/local_map.hpp"
+#include "lo_core/map/long_map.hpp"
 #include "lo_core/preprocess/downsample.hpp"
 #include "lo_core/preprocess/self_filter.hpp"
 #include "lo_core/preprocess/validation.hpp"
@@ -57,6 +59,12 @@ struct Diagnostics
   std::uint32_t last_flags{0};
   int last_num_degenerate{0};
   Vec6 last_eigenvalues{Vec6::Zero()};
+  // long map (I53)
+  std::array<std::uint64_t, static_cast<std::size_t>(LongStatus::COUNT)> long_status{};
+  std::uint64_t long_flushes{0};           ///< watchdog flushes
+  std::uint64_t long_resets{0};            ///< flushes on chain start / LOST
+  std::uint64_t long_inserted{0};          ///< clean scans added
+  std::size_t long_voxels{0}, long_promoted{0};
   double availability() const
   {
     return requests_received ? static_cast<double>(requests_answered) /
@@ -99,6 +107,9 @@ public:
   void updatePercentiles();
   const Cloud & deskewedCloud() const {return cloud_;}
   const LocalMap & localMap() const {return map_;}
+  const LongMap & longMap() const {return long_map_;}
+  /// Test hook (fault injection): mutable long map.
+  LongMap & longMapForTest() {return long_map_;}
   std::size_t exportMap(std::vector<Vec3> & out, std::size_t max_points) const
   {
     return map_.exportFine(out, max_points);
@@ -132,6 +143,12 @@ private:
   void updateBias(const SE3 & T, TimeNs t_ref, bool imu_usable);
   void maybeInsert(const SE3 & T, TimeNs t_ref, Verdict v, int num_degenerate);
   double effectiveGate() const;
+  /// Long map (I53): two-tier registration + gate; returns the pose to use (T_r if anything
+  /// fails). `clean` = the scan may feed the long map.
+  SE3 longMapStep(const SE3 & T_r, const Mat6 & cov_r, const AlignResult & a, TimeNs t_ref,
+    double tau, double L, bool & clean);
+  void longMapInsert(const SE3 & T, TimeNs t_ref);
+  void flushLongMap(bool watchdog, TimeNs t);
   void fillDiagnostics();
 
   Config cfg_;
@@ -156,6 +173,8 @@ private:
   BiasEstimator bias_;
   StateMachine sm_;
   Emitter emitter_;
+  LongMap long_map_;
+  LongMapGate long_gate_;
   TimeNs scan_offset_;           ///< scan.time_offset
   TimeNs imu_offset_;            ///< imu.time_offset
   RollingWindow residuals_;
@@ -184,6 +203,15 @@ private:
   TimeNs last_stale_check_{0};
   bool just_lost_{false};
   bool gyro_available_for_check_{false};
+  // long map state
+  double path_len_{0.0};         ///< path length of the internal LO trajectory [m]
+  bool has_pp_{false};           ///< pose before T_prev_ (constant-velocity prediction)
+  TimeNs t_pp_{0};
+  SE3 T_pp_;
+  double corr_rot_cum_{0.0}, corr_trans_cum_{0.0};
+  CarveStats last_carve_;
+  TimeNs last_carve_t_{0};
+  TimeNs last_long_maintain_{0};
 
   static constexpr double kAnchorVariance = 1e-4;   ///< INIT frame (anchor only, never a factor end)
   Vec3 v_deskew_{Vec3::Zero()};  ///< velocity the current scan was deskewed with

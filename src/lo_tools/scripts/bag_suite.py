@@ -115,6 +115,8 @@ def main():
     ap.add_argument('--gt', default='/sim/raw/odom', help='ground truth topic (1 kHz in the GPS-denied bags)')
     ap.add_argument('--set', action='append', default=[])
     ap.add_argument('--keep', action='store_true')
+    ap.add_argument('--scan-log', action='store_true',
+                    help='lo_replay --scan-log OUT/<bag>.scans.csv (per-scan timing + long-map decision)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     replay, evaluate = tool('lo_replay'), tool('evaluate.py')
@@ -139,6 +141,8 @@ def main():
             cmd += ['--duration', str(a.duration)]
         for kv in a.set:
             cmd += ['--set', kv]
+        if a.scan_log:
+            cmd += ['--scan-log', os.path.join(a.out, name + '.scans.csv')]
         print(f'== {name}', flush=True)
         prog.report(i, name, 'running')
         t_bag = time.monotonic()

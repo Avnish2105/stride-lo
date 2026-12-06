@@ -69,7 +69,7 @@ if(BUILD_TESTING)
     # `scripts/test.sh --quick` skips them. Allocation and determinism tests always run.
     # One label only: gtest_discover_tests flattens a list-valued property.
     set(test_label synth)
-    if(test_name STREQUAL "test_fault_suite")
+    if(test_name STREQUAL "test_fault_suite" OR test_name STREQUAL "test_long_map_sim")
       set(test_label slow)
     endif()
     gtest_discover_tests(${test_name} DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120

@@ -29,6 +29,8 @@ add_library(lo_core SHARED
   src/imu_buffer.cpp
   src/kinematics.cpp
   src/local_map.cpp
+  src/long_map.cpp
+  src/long_map_gate.cpp
   src/pipeline.cpp
   src/point_covariance.cpp
   src/registration.cpp

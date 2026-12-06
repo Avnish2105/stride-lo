@@ -22,6 +22,8 @@ struct RunOptions
   bool verbose{false};
   /// Called after every processed scan (e.g. hashing outputs for determinism tests).
   std::function<void(const ScanResult &)> on_scan;
+  /// Called after every processed scan with the pipeline (fault injection in tests).
+  std::function<void(Pipeline &, const ScanResult &)> on_scan_pipeline;
 };
 
 struct RunOutput

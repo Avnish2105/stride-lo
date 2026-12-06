@@ -14,6 +14,12 @@ PointCovariance::PointCovariance(const Config & cfg, const Cloud & cloud)
   threads_(cfg.threads.num_threads),
   tree_(cloud, small_gicp::deferred_build)
 {
+  // KdTreeBuilder resizes indices and nodes to the cloud size (<= capacity, which comes from
+  // limits.max_registration_points). Reserve both up front so rebuild() never grows them: sizing
+  // them from whatever warm-up happened to see allocated on a later, larger scan (rule 5; main
+  // 8deb279, I41 there).
+  tree_.indices.reserve(cloud.capacity());
+  tree_.nodes.reserve(cloud.capacity());
 }
 
 void PointCovariance::compute(Cloud & cloud)

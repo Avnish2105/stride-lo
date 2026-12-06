@@ -20,6 +20,8 @@ struct Box
   SE3 pose;                 ///< world <- box (centre)
   Vec3 half{0.5, 0.5, 0.5};
   float reflectivity{50.f};
+  double t_from{-1e18};     ///< present only for t in [t_from, t_to) (a train that leaves)
+  double t_to{1e18};
 };
 
 struct Cylinder
