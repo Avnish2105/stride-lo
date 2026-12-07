@@ -37,6 +37,13 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 
 (numbers per phase: RPE, NEES, availability, timing, false accepts)
 
+- **Long map 300 s** (2026-12-07, branch `feat/long-map-300s`, I53, LIO_REPORT §7). Opt-in
+  `long_map.enable`, default off (flag-off output identical on 7 bags vs 3b03b9b; tests 98/98).
+  31 clean GrandTour missions: 0.1 s 10.7 → 10.4 mm, tier-B ATE 0.441 → 0.368 m, raw ATE 0.310 →
+  0.312 m, SBB-1 2.49 → 0.42 m, LOSTs 20 → 16, 1 STRIDE-caused false accept (KAEB-1) → **gate
+  failed** (also at 90/180 s). Timing x86 pinned p50/p99 11.1/26.0 ms (baseline 8.2/20.8), peak
+  RSS +77 MB. Proposed next step: decoupled correction (§7.5).
+
 - **Phase 0** (2026-11-22): `stride-lo:dev` image builds (6.75 GB: Jazzy, GTSAM 4.3.0, Livox SDK2 +
   driver, Sophus 1.22.10, Gazebo Harmonic). small_gicp v1.0.1 vendored, 4 patches apply.
   `lo_msgs` builds. Note: `LoFactor.T_ij` is spelled `t_ij` (ROS 2 lowercase field rule, I11).

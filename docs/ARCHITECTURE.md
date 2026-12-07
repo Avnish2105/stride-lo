@@ -108,6 +108,7 @@ Where each stage lives (`src/lo_core/`):
 | S6 GICP (small_gicp factor) | `registration/` | `registration.cpp` |
 | S7 integrity, degeneracy, Σ | `integrity/` | `degeneracy.cpp` (+ `pipeline.cpp`) |
 | S8 local map (voxel hash) | `map/` | `local_map.cpp` |
+| S7b long map (opt-in, `long_map.enable`, off by default; I53, `docs/design/long_map.md`) | `map/long_map.hpp`, `registration/two_tier.hpp`, `integrity/long_map_gate.hpp` | `long_map.cpp`, `long_map_gate.cpp`, `Registration::alignLong`, `Pipeline::longMapStep` |
 | S9 emitter, requests | `emit/emitter.hpp` | `emitter.cpp` |
 | state machine, orchestration | `state/`, `pipeline.hpp` | `pipeline.cpp` |
 | config + validation | `config/config.hpp`, `schema.hpp` | `config.cpp` |

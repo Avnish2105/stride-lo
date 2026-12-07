@@ -148,3 +148,151 @@ python3 benchmarks/grandtour/paired.py data/grandtour/bench_v2 stride_lio fastli
 ```
 Live progress page used during the session: `python3 benchmarks/grandtour/lio_dashboard.py`
 (`http://localhost:8765`).
+
+## 7. Long map, 300 s, safety-checked (opt-in; session of 2026-12-07, branch `feat/long-map-300s`)
+Recommendation 2 of §5, built as `long_map.enable` (default **off**). Design and checks:
+`docs/design/long_map.md`, DECISIONS I53. §1–§6 above are unchanged; this section adds new runs only.
+
+**Result: the acceptance gate fails.** The safe configuration does not deliver the 300 s drift gain.
+Every configuration that pulled harder broke a safety or robustness item on the tuning set.
+
+### 7.1 Gate (31 clean-GT missions, long map 300 s with the committed `long_map.*` defaults)
+| item | required | result | |
+|---|---|---|---|
+| STRIDE-caused false accepts | 0 | **1** (KAEB-1, 173.2 s, 0.84°, NEES 46) | fail |
+| lost track (C or B ATE > 10 m), SBB-1 keeps track | 0 | 0; SBB-1 0.415 m (baseline 2.49 m) | pass |
+| median raw (C) ATE | < 0.310 m, target ≤ 0.232 | **0.312 m** | fail |
+| 0.1 s translation error | ≤ 11.4 mm | 10.4 mm (baseline 10.7) | pass |
+| zero allocations / deterministic / flag-off identical | yes | yes (tests; 7 bags identical vs 3b03b9b; 1 and 4 workers bit-identical) | pass |
+
+The brief also asks for horizons 90 and 180 s when the gate fails. Both fail it too (§7.2).
+
+### 7.2 Numbers (31 missions, medians; `data/grandtour/lio/cmp_lm31/SUMMARY.md`)
+| method | A 0.1 s [mm] | A 1 s [mm] | B ATE [m] | C ATE [m] | C coverage | diverged | STRIDE FA | losts | C wins vs FAST-LIO2 |
+|---|---|---|---|---|---|---|---|---|---|
+| STRIDE 30 s (baseline, this build) | 10.7 | 16.9 | 0.441 | 0.310 | 0.930 | 0 | 0 | 20 | 11/31 |
+| plain `map.ttl` 300 (I52, reproduced bit-identically) | 11.4 | 18.3 | 0.411 | **0.223** | 0.930 | 1 (SBB-1 66 m) | 5 | 29 | 14/31 |
+| long map 300 s | **10.4** | 16.9 | **0.368** | 0.312 | 0.932 | 0 | 1 | 16 | 11/31 |
+| long map 180 s | 10.3 | 16.8 | 0.368 | 0.320 | 0.932 | 0 | 2 | 17 | 11/31 |
+| long map 90 s | 10.7 | 16.7 | 0.390 | 0.312 | 0.931 | 0 | 2 | 32 | 11/31 |
+| + IMU backend: baseline / ttl 300 / long map 300 | 15.2 / 15.6 / 14.9 | 23.5 / 24.2 / 24.1 | 0.302 / 0.319 / 0.313 | 0.296 / 0.274 / 0.354 | 0.993 | 0 / 1 / 0 | | | 9 / 10 / 9 |
+| + IMU + legs: baseline / ttl 300 / long map 300 | 10.9 / 11.6 / 10.7 | 24.0 / 24.1 / 23.9 | 0.271 / 0.231 / 0.269 | 0.230 / 0.220 / 0.230 | 0.993 | 0 | | | 11 / 11 / 11 |
+| FAST-LIO2 | 11.3 | 52.6 | 0.235 | 0.232 | 0.991 | 4 | | | |
+
+FA = factor NEES > 40 against GT, attributed as in `fa_vs_bridge.py`. "Unclear" counts as STRIDE;
+there were none. All runs share the same 4 GT glitches (ARC-2, ROOT-1, TRIM-1 ×2). Losts =
+state-machine LOST count; the long map lowers it from 20 to 16, all on SBB-1 (6 → 2).
+
+Named missions (C ATE / B ATE [m] / A 0.1 s [mm]):
+
+| mission | baseline | ttl 300 | long map 300 | FAST-LIO2 |
+|---|---|---|---|---|
+| SBB-1 | 2.492 / 2.065 / 25.8 | 66.240 / 14.788 / 44.3 | **0.415 / 0.446 / 20.0** | 0.250 / 0.251 / 9.8 |
+| LEICA-1 | 0.054 / 0.141 / 7.0 | 0.043 / 0.115 / 6.9 | 0.054 / 0.113 / 7.3 (FA-free; NEES 39.9 at 264.7 s) | 0.050 / 0.050 / 8.2 |
+| KAEB-1 | 0.362 / 0.645 / 22.2 | 0.365 / 0.696 / 22.6 | 0.396 / 0.757 / 21.7 (1 FA) | 0.129 / 0.130 / 13.9 |
+
+Raw ATE changes by more than 5 % on only 5 of 31 missions: better on SBB-1, PIL-1, ETH-3 and
+SPX-2, worse on KAEB-1. Through the IMU backend the long map is worse
+(0.296 → 0.354 m).
+
+### 7.3 Checks, flushes, cost
+- **Long-map status over all 129 154 scans (300 s):**
+
+  | status | scans | share |
+  |---|---|---|
+  | used | 57 548 | 44.6 % |
+  | no overlap | 51 592 | 39.9 % |
+  | suspended (scene change) | 8 333 | 6.5 % |
+  | not eligible (DEGRADED or a fallback flag) | 8 244 | 6.4 % |
+  | per-submap residual (blacklist) | 1 688 | 1.3 % |
+  | empty | 1 390 | 1.1 % |
+  | not converged | 210 | 0.2 % |
+  | cooldown | 100 | 0.1 % |
+  | motion prior | 49 | 0.04 % |
+  | χ² | 0 | 0 |
+  | low inliers | 0 | 0 |
+
+- **Watchdog flushes:** 1 (KAEB-1); 52 chain resets flushed the map.
+- **Timing:** one worker, 2 threads pinned to cores 2–3 as on the Orin, x86 laptop, 4 missions
+  (SBB-1, PIL-1, ARC-1, LEICA-1; 22 435 scans):
+
+  | | p50 | p99 | long-map stage p50 / p99 |
+  |---|---|---|---|
+  | baseline | 8.2 ms | 20.8 ms | – |
+  | long map | 11.1 ms | 26.0 ms | 2.1 / 10.6 ms |
+
+- **Orin estimate:** × 1.75, the largest Orin/x86 ratio measured on the same `lo_replay` bags in
+  `origin/feat/orin-bringup` PLAN (room 7.5/4.3 and crowd 7.3/4.4 ms at the median, 11.4/7.2 and
+  14.2/8.2 at p99). Baseline ≈ 14 / 36 ms, long map ≈ 19 / 46 ms, against the 25 / 50 ms budget.
+  The p99 margin shrinks to about 4 ms. This is an estimate, not a measurement.
+- **Peak RSS:** 226 → 303 MB (+77 MB, of which the long-map pool is about 76 MB).
+
+### 7.4 Tuning (10 missions: SBB-1, SBB-2, ETH-1, ETH-3, ARC-1, KAEB-1, SPX-1, PIL-1, SNOW-1, GRI-1)
+LEICA-1 and the 6 held-out missions were not used. Log: `data/grandtour/lio/long_map_tuning.md`.
+
+| run | change | STRIDE FA | C ATE | A 0.1 s | outcome |
+|---|---|---|---|---|---|
+| baseline | – | 0 | 0.149 | 12.1 | |
+| t1 | first defaults (gain 0.25, clamp 5 mm/0.05°) | 0 | 0.145 | 13.0 | ETH-1 0.155 → 0.529 (2 new LOSTs) |
+| t2a | `drift_weight` 0 | 0 | 0.150 | 12.6 | SBB-1 lost track (58 m): 57 REJECT, chain break |
+| t2b | `drift_weight` 0, gain 0.05, clamp 2 mm/0.02° | 4 | 0.147 | 12.0 | KAEB-1 ×3, SPX-1 |
+| **t2c** | `drift_weight` 1, gain 0.05, clamp 2 mm/0.02° | 0 | 0.147 | 12.2 | adopted |
+| t3 | `drift_weight` 0.1, + t2c | 3 | 0.148 | 12.0 | SBB-1 lost track (83 m), 23 LOSTs |
+
+Two findings:
+- **The pull is mostly noise.** The per-scan disagreement between the tiers is about 5 mm / 0.04°
+  (p50), while real drift is about 0.1 mm per scan, so a large gain feeds noise into the pose.
+- **Per-voxel drift variance hides the drift.** Treating D1 as independent per-voxel variance
+  makes old voxels nearly weightless. Lowering it (`drift_weight`) gives the long map real pull,
+  but on this set that pull broke SBB-1 and KAEB-1.
+
+### 7.5 Which check let the mistakes through, and a proposed fix
+Every STRIDE-caused false accept fits one pattern:
+- **The runs:** KAEB-1 173.2 s at 300 s and 180 s; LEICA-1 264.7 s at 90 s; LEICA-2 396.4 s at
+  90 s and 180 s.
+- **Where they land:** the first tight factor after a seed-fallback stretch ends (flags
+  SEED_FALLBACK|SEED_NO_GRAPH → none), where STRIDE's own Σ halves. The baseline is already
+  marginal at these factors (NEES 5–6).
+- **No long-map correction caused the error directly.** No correction falls inside the factor
+  span, except 0.1 mm at LEICA-1 against a 43 mm error. The cause is the recent map: earlier
+  corrections were inserted through S8, so the same registration lands further off.
+- **No long-map check can see this.** E5 inflates Σ only for corrections inside the span, and
+  E3/E4/G2/G3 judge only the long result. So no check fired. χ² never fired at all, because with
+  `drift_weight` 1 and the full drift model in Σ it is effectively loose. That is a second open
+  point.
+
+**Proposed fix: decouple the correction from the recent map.**
+- Keep the recent map and STRIDE's registration chain on the uncorrected T_r, bit-identical to
+  flag off.
+- Emit poses C·T_r, where C is the slowly updated, clamped and checked long-map correction. The
+  long registration queries the recent tier through C⁻¹.
+- Each factor then differs from today's only by C_i⁻¹C_j, which is bounded by the clamp and
+  covered by E5.
+- Today's failure path (corrections → recent map → later registrations) disappears, and stronger
+  pull (a lower `drift_weight`, needed for the drift gain) can be tested again.
+- The cost: STRIDE's internal drift stays as today, and only the emitted chain is corrected.
+
+Not implemented in this session.
+
+### 7.6 Open risks
+- The 300 s gain of plain `map.ttl` (0.223 m) is not reached by any safe configuration tested.
+  It comes from strong old-map pull, which is exactly what produced the false accepts and the
+  lost tracks.
+- The false accepts sit at marginal STRIDE spots, so they are sensitive to small changes: t2c had
+  none on KAEB-1, and lm300, with only the watchdog tightened, has one.
+- The χ² gate is inactive at the defaults.
+- Carving leaves about 28 % of ghost voxels at grazing angles (synthetic test).
+- The Orin p99 margin is about 4 ms (estimated).
+
+### 7.7 Reproduce
+```bash
+benchmarks/grandtour/run_stride_variant.sh lmbase - 4 "" $(cat missions31)
+benchmarks/grandtour/run_stride_variant.sh lm300 - 4 "long_map.enable=true" $(cat missions31)   # lm90/lm180: + long_map.horizon=90/180
+STRIDE_RUN=stride_lm300 METHOD=stride_lm300_lio benchmarks/grandtour/run_lio.sh <m> --acc-noise 3 --cov-scale 0.25   # + _legs as in §6
+python3 benchmarks/grandtour/long_map_report.py cmp data/grandtour/lio/cmp_lm31 stride_lmbase stride_ttl300 stride_lm300 stride_lio
+ros2 run lo_tools benchmark.py data/grandtour/lio/cmp_lm31
+python3 benchmarks/grandtour/long_map_report.py fa lmbase lm300      # false accepts by cause
+python3 benchmarks/grandtour/long_map_report.py checks lm300         # check counts, timing, RSS
+scripts/check_flag_off.sh run new install && scripts/check_flag_off.sh compare base new   # flag-off identity
+```
+`missions31` = `long_map_report.py`'s `clean_missions()` (three_hat.json GT < 5 mm, without ICE-1).
