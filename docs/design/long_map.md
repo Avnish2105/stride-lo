@@ -55,7 +55,7 @@ DEGRADED, RECOVERING or any fallback flag).
 | B2 | **persistence filter**: a voxel is a candidate until seen in ≥ 5 scans spanning ≥ 3 s | candidates are never matched |
 | C1 | **ray carving**: ≤ 512 rays per clean scan (deterministic phase rotating scan to scan; 3D DDA at the long leaf, stops 1 voxel + 1 % of the range before the hit; a miss only if the ray passes within half a voxel of the voxel mean and does not graze its surface); hit/miss counters halve when their sum exceeds 1000 | voxel unusable if misses ≥ 3 and > 0.5·hits, removed if ≥ 2·hits |
 | G1 | **overlap**: long-map correspondences at T_r | < 300 or < 5 % of the subsampled points ⇒ long map not used this scan |
-| D1 | **age-aware noise**: voxel cov + (σ_t² + (σ_yaw·r)²)·I with σ = rate × path length since its submap was built (0.66°/100 m, 1 m/100 m) | old voxels pull weakly |
+| D1 | **age-aware noise**: σ = rate × path length since the submap was built (0.66°/100 m, 1 m/100 m); in the χ² gate (E3) in full, in the cost as `drift_weight`·(σ_t² + (σ_yaw·r)²)·I per voxel (default 1) | old voxels pull weakly; drift beyond the model is refused |
 | E0 | **association** (`long_map.association`): `long_first` (default) uses a usable long voxel wherever one is within the gate (persistent-map behaviour), `nearest` the closer of the two tiers, `recent_first` long voxels only where the recent map has nothing | see §6 for why not recent-first |
 | E4 | **per-submap residuals** (evaluated even when the solver did not converge): signed point-to-plane mean |μ| > max(2 cm, 3σ/√n) or submap inlier ratio < 0.5 | T_r; submap blacklisted 50 scans |
 | G2 | **convergence**: long GN (≤ 8 iterations from T_r) must converge, no blow-up, inlier ratio ≥ 0.5 | T_r, Σ_r; contributing submaps blacklisted |
@@ -63,9 +63,9 @@ DEGRADED, RECOVERING or any fallback flag).
 | G3 | **LiDAR-only motion prior**: constant-velocity prediction from STRIDE's last two poses; T_l off by > 0.1 m / 2° while T_r is not | T_r, Σ_r; contributing submaps blacklisted |
 | E3 | **χ² consistency**: Pδ against Σ_r + Σ_l + Σ_drift (expected drift of the contributing submaps × their correspondence share), 6 dof, p = 0.999 | T_r, Σ_r; contributing submaps blacklisted |
 | E6 | **probation**: a blacklisted submap is re-scored at the accepted pose once its blacklist ran out (never in the cost) | 5 consecutive passes to return, a failure restarts the blacklist |
-| G4 | **gain and rate clamp**: applied correction = 0.25·Pδ, at most 5 mm / 0.05° per scan | drift removed gradually, jitter damped; bounds the 0.1 s error |
+| G4 | **gain and rate clamp**: applied correction = 0.05·Pδ, at most 2 mm / 0.02° per scan | drift removed gradually, jitter damped; bounds the 0.1 s error |
 | E5 | **Σ policy**: every factor covers the corrections applied inside its span: Σ += 9·(Σ‖δ_rot‖)²·I_rot, 9·(Σ‖δ_trans‖ + Σ‖δ_rot‖·‖t_base_lidar‖)²·I_trans (isotropic, ≥ 9·δδᵀ) | Σ is never tighter than recent-only |
-| H1 | **watchdog**: over the last 100 attempts, the *net* applied correction (vector sum in the odom frame) > 0.3 m or 3°, or gate failures ≥ 30 % (≥ 20 attempts) | flush all submaps, recent map only, no use or insert for 10 s, then rebuild from clean scans |
+| H1 | **watchdog**: over the last 100 attempts, the *net* applied correction (vector sum in the odom frame) > 0.1 m or 1° (below window × clamp = 0.2 m / 2°, so it can fire), or gate failures ≥ 30 % (≥ 20 attempts) | flush all submaps, recent map only, no use or insert for 10 s, then rebuild from clean scans |
 | H2 | **scene change**: long overlap ratio < 50 % of its running median, or > 20 % of the last carving's rays crossed usable voxels | suspend use and insertion |
 | H3 | **chain break / INIT / LOST** | flush |
 
@@ -81,8 +81,13 @@ with `enable: false` no long-map code runs and output is bit-identical (tested).
   gate still compares every result with the recent-only T_r.
 - **Watchdog** on the net (vector) correction: summing magnitudes flushed 5 times on the drift-free
   synthetic station (mm-level jitter adds up).
-- **Gain 0.25**: the long and recent maps differ by voxel size alone at the mm level; applying the
-  full difference each scan adds jitter.
+- **Gain 0.05, clamp 2 mm / 0.02°** (first 0.25, 5 mm / 0.05°): on GrandTour the per-scan disagreement
+  between the tiers is ≈ 5 mm / 0.04° (p50) of registration noise, against ≈ 0.1 mm/scan of real drift.
+  A large gain feeds that noise into the pose and, through S8, into the recent map; the result was
+  more REJECT/LOST on the marginal stretches (SBB-1 station, ETH-1). Tuning log: LIO_REPORT §7.
+- **`drift_weight`** (new): D1 as independent per-voxel variance hides a rigid drift from the long
+  registration (old voxels hardly pull). Lower values gave the long map more pull and more drift
+  removal on the tuning set, but also false accepts and a lost track (LIO_REPORT §7); default stays 1.
 - **Blacklisting on disagreement**: a rigidly shifted submap that dominates the match is
   self-consistent, so its residuals look fine; only the comparison with T_r (no convergence,
   motion prior, χ²) can see it.

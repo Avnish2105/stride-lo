@@ -242,6 +242,7 @@ LongAlignResult Registration::alignLong(
   long_target_.gate2 = tau * tau;
   long_target_.position = position;
   long_target_.association = cfg_.long_map.association;
+  long_target_.drift_weight = cfg_.long_map.drift_weight;
   long_params_.kernel_c = std::max(1e-3, cfg_.kernel.scale_ratio * tau);
   long_params_.reuse = false;
   long_factors_.resize(n, LongGicpFactor(LongGicpFactor::Setting{&long_params_}));

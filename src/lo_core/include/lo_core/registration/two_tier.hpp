@@ -32,6 +32,7 @@ struct TwoTierTarget
   double gate2{0.0};
   Vec3 position{Vec3::Zero()};
   int association{2};             ///< Config::LongMap::association
+  double drift_weight{1.0};       ///< Config::LongMap::drift_weight
   /// Readmission evaluation: also match voxels of submaps on probation.
   bool include_probation{false};
 
@@ -133,7 +134,7 @@ struct LongGicpFactor
       mean = v.mean(); vcov = v.cov(); nrm = v.normal(); consistency = v.normalConsistency();
     } else {
       const LongVoxel & v = target.longmap->voxels().voxels[target_index];
-      mean = v.mean(); vcov = v.cov() + extra_var * Mat3::Identity(); nrm = v.normal();
+      mean = v.mean(); vcov = v.cov() + (target.drift_weight * extra_var) * Mat3::Identity(); nrm = v.normal();
       consistency = v.normalConsistency();
     }
     const Vec3 n_ref = consistency >= params->min_consistency ? nrm : n_src;

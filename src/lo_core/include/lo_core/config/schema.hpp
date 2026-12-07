@@ -240,6 +240,8 @@ void visitParams(Config & c, Visitor & v)
     "Drift model: heading per 100 m path [deg]");
   v.number("long_map.drift_trans_per_100m", c.long_map.drift_trans_per_100m, 0.0, 100.0,
     "Drift model: translation per 100 m path [m]");
+  v.number("long_map.drift_weight", c.long_map.drift_weight, 0.0, 1.0,
+    "Share of the drift variance added per voxel in the long cost (gate uses all of it)");
   v.integer("long_map.min_long_corr", c.long_map.min_long_corr, 1, 1000000,
     "Long-only correspondences needed");
   v.number("long_map.min_long_ratio", c.long_map.min_long_ratio, 0.0, 1.0,

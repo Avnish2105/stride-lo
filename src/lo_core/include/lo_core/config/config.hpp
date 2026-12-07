@@ -247,6 +247,10 @@ struct Config
     int min_misses = 3;                    ///< misses needed before either rule applies
     double drift_rot_deg_per_100m = 0.66;  ///< drift model: heading [deg / 100 m path]
     double drift_trans_per_100m = 1.0;     ///< drift model: translation [m / 100 m path]
+    /// Share of the drift-model variance added to each old voxel in the long cost (1 = all; the
+    /// chi^2 gate always uses the full drift model). Map drift is one rigid offset, not
+    /// independent per-voxel noise: the full value hides it from the long registration.
+    double drift_weight = 1.0;
     int min_long_corr = 300;               ///< long-only correspondences needed to use it
     double min_long_ratio = 0.05;          ///< ... as a share of the subsampled cloud
     int iters = 8;                         ///< long-map Gauss-Newton iterations
@@ -263,13 +267,13 @@ struct Config
     double chi2 = 22.46;                   ///< consistency gate (6 dof, p = 0.999)
     double cv_gate_trans = 0.1;            ///< motion prior gate [m]
     double cv_gate_rot_deg = 2.0;
-    double gain = 0.25;                    ///< share of the projected disagreement applied per scan
-    double max_corr_trans = 0.005;         ///< largest correction per scan [m]
-    double max_corr_rot_deg = 0.05;        ///< largest correction per scan [deg]
+    double gain = 0.05;                    ///< share of the projected disagreement applied per scan
+    double max_corr_trans = 0.002;         ///< largest correction per scan [m]
+    double max_corr_rot_deg = 0.02;        ///< largest correction per scan [deg]
     double cov_scale = 9.0;                ///< Σ += scale * correction^2 (9 = 3 sigma)
     int watchdog_window = 100;             ///< scans
-    double watchdog_trans = 0.3;           ///< |net applied correction| over the window before a flush [m]
-    double watchdog_rot_deg = 3.0;         ///< (a 2 deg drift correction at the clamp takes 40 scans)
+    double watchdog_trans = 0.1;           ///< |net applied correction| over the window before a flush [m]
+    double watchdog_rot_deg = 1.0;         ///< (both below window x clamp: 0.2 m, 2 deg)
     double watchdog_fail_ratio = 0.3;      ///< gate failures / attempts before a flush
     int watchdog_min_attempts = 20;
     double flush_cooldown = 10.0;          ///< no long-map use or insert after a flush [s]
