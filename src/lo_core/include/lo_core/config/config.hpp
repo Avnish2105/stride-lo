@@ -43,6 +43,16 @@ struct Config
     std::vector<double> use_rot{1.0, 1.0, 1.0, 1.0};   ///< per source: compare rotation (0/1)
     std::vector<double> use_trans{1.0, 1.0, 1.0, 1.0}; ///< per source: compare translation (0/1)
     double timeout = 0.5;                            ///< samples older than this are not used [s]
+    /// Moving-object re-solve (DECISIONS I57, opt-in): when a witness disagrees above the
+    /// floors, solve again from the witness pose with a tight gate (only points that fit the
+    /// map there: the static world). Accepted only if LiDAR alone converges there with enough
+    /// support and agrees with the witness; the factor is that LiDAR-only solve, Σ x scale,
+    /// flag MOVING_OBJECT_REMOVED, the scan is not inserted. Otherwise Σ is inflated as before.
+    bool resolve = false;
+    double resolve_gate = 0.15;                      ///< correspondence gate of the re-solve [m]
+    double resolve_min_inliers = 0.3;                ///< share of points that must support it
+    double resolve_sigma_scale = 4.0;                ///< Σ multiplier of an accepted re-solve
+    int resolve_max_degenerate = 1;                  ///< unobservable directions allowed
   } witness;
 
   struct Threads
@@ -253,8 +263,11 @@ struct Config
     /// level holds fewer voxels. Default unlimited: a voxel size frozen too fine broke KAEB-1/3
     /// (chain breaks), a cap of 150k still broke KAEB-3.
     int rebin_max_voxels = 100000000;
-    int confirm_scans = 5;                 ///< confirmed: observed in this many scans ...
-    double confirm_span = 3.0;             ///< ... spread over at least this long [s]
+    /// Old content kept if observed in confirm_scans scans over confirm_span. Default 1 / 0 =
+    /// keep all (carving still removes what was seen through): most accurate on GrandTour
+    /// (1.12x vs 1.19x FAST-LIO2 for 5 / 3 s, DECISIONS I56).
+    int confirm_scans = 1;
+    double confirm_span = 0.0;             ///< [s]
     double observe_period = 0.2;           ///< count at most one observation per period [s]
     int carve_rays = 512;                  ///< free-space rays per inserted scan (0 = off)
     double carve_max_range = 40.0;         ///< [m]

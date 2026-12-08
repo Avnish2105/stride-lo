@@ -34,6 +34,8 @@ Config persistentConfig()
 {
   Config cfg;
   cfg.map.persistent = true;
+  cfg.map.confirm_scans = 5;   // the confirmed-static rule (default keeps all)
+  cfg.map.confirm_span = 3.0;
   cfg.limits.map_fine_capacity = 100000;
   cfg.limits.map_coarse_capacity = 20000;
   return cfg;
@@ -131,6 +133,16 @@ TEST(PersistentMap, UnconfirmedContentLeavesLikeTodaysMap)
   brief.insert(c, T, 100 * kSec);
   brief.removeStale(110 * kSec, T.translation());
   EXPECT_GT(brief.fine().size(), 0u);
+  // default (keep all): a single scan's content outlives the time-to-live
+  Config keep = cfg;
+  keep.map.confirm_scans = Config{}.map.confirm_scans;
+  keep.map.confirm_span = Config{}.map.confirm_span;
+  LocalMap all(keep);
+  all.reset(0.5);
+  scan(all, c, T, 0);
+  const std::size_t n = all.fine().size();
+  all.removeStale(100 * kSec, T.translation());
+  EXPECT_EQ(all.fine().size(), n);
 }
 
 TEST(PersistentMap, CarvingRemovesAParkedObjectThatLeft)

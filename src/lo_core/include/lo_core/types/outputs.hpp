@@ -92,6 +92,7 @@ struct ScanResult
   double witness_dev_m{-1};       ///< max over graph + witnesses, translation [m] (debug)
   double witness_dev_deg{-1};     ///< max over graph + witnesses, rotation [deg] (debug)
   double old_share{-1};           ///< persistent map: inlier share on old content (-1 n/a)
+  int resolve{0};                 ///< moving-object re-solve: 0 none, 1 accepted, -1 attempted, failed
   double guard_dev_m{-1};         ///< old-map guard: |T - T_young| translation [m] (-1 n/a)
   double guard_dev_deg{-1};       ///< ... rotation [deg]
   double imu_head_ms{0};          ///< newest IMU sample - t_ref [ms] (debug)

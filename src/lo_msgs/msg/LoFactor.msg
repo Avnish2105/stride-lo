@@ -28,6 +28,7 @@ uint32 FLAG_GYRO_GATE_DISABLED = 1024 # IMU lost: gyro check off, plausibility l
 uint32 FLAG_REQUESTED = 2048          # j answers a NodeRequest (else: overlap keyframe)
 uint32 FLAG_BIAS_UNCALIBRATED = 4096  # gyro bias never estimated at standstill (no IMU at INIT)
 uint32 FLAG_OLD_MAP_USED = 8192       # persistent map: old content matched; Sigma covers its pull
+uint32 FLAG_MOVING_OBJECT_REMOVED = 16384  # a witness disagreed; LiDAR re-solved on the static points
 
 # ---- payload (design doc) -------------------------------------------------------------------
 builtin_interfaces/Time stamp_i      # reference time of frame i (= graph node time)

@@ -1,6 +1,7 @@
 // Primitive 3D scene with analytic ray casting (lo_synth: deterministic synthetic sensor data).
 // Static primitives: oriented boxes, vertical cylinders, bounded planes. Moving primitives:
-// vertical cylinders following looping piecewise-linear paths (a crowd).
+// vertical cylinders following looping piecewise-linear paths (a crowd); boxes that start to
+// move at a given time (a departing train).
 #pragma once
 
 #include <vector>
@@ -22,6 +23,12 @@ struct Box
   float reflectivity{50.f};
   double t_from{-1e18};     ///< present only for t in [t_from, t_to) (a train that leaves)
   double t_to{1e18};
+  /// Motion (a departing train): still until t_move, then accelerates uniformly to `velocity`
+  /// (world frame) over `ramp` seconds and keeps it.
+  Vec3 velocity{Vec3::Zero()};
+  double t_move{1e18};
+  double ramp{0.0};
+  Vec3 offsetAt(double t) const;
 };
 
 struct Cylinder

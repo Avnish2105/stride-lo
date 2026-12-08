@@ -626,10 +626,15 @@ void Pipeline::handleTracking(
   // Generalised to rotation and to optional witness sources (DECISIONS I55): the largest
   // difference over all sources above its floor is covered.
   bool graph_inflated = false;
+  bool resolved = false;
   if (has_prev_) {
     const SE3 d_lo = T_prev_.inverse() * T;
     double cover_t = 0.0, cover_r = 0.0;
     const double rot_min = cfg_.cov.graph_check_rot_min_deg * kDegToRad;
+    // the source that disagrees most (relative to the floors): the re-solve starts at its pose
+    double best_score = 0.0;
+    SE3 d_best;
+    bool best_rot = false, best_trans = false;
     auto compare = [&](const GraphOdomBuffer & buf, bool use_rot, bool use_trans, bool is_graph) {
         SE3 Ga, Gb;
         if (buf.empty() || !buf.poseAt(t_prev_, Ga) || !buf.poseAt(t_ref, Gb)) {return;}
@@ -643,18 +648,70 @@ void Pipeline::handleTracking(
           cover_t = std::max(cover_t, et);
         }
         if (use_rot && rot_min > 0.0 && er > rot_min) {cover_r = std::max(cover_r, er);}
+        const double score = std::max(
+          use_trans && cfg_.cov.graph_check_min > 0.0 ? et / cfg_.cov.graph_check_min : 0.0,
+          use_rot && rot_min > 0.0 ? er / rot_min : 0.0);
+        if (score > 1.0 && score > best_score) {
+          best_score = score;
+          d_best = d_w;
+          best_rot = use_rot && rot_min > 0.0;
+          best_trans = use_trans && cfg_.cov.graph_check_min > 0.0;
+        }
       };
     compare(graph_, true, true, true);
     for (std::size_t i = 0; i < witnesses_.size(); ++i) {
       compare(witnesses_[i], cfg_.witness.use_rot[i] != 0.0, cfg_.witness.use_trans[i] != 0.0, false);
     }
-    if (cover_t > 0.0) {
-      const double st = cfg_.cov.graph_check_scale * cover_t;
-      cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+    // Moving-object re-solve (I57, opt-in). The witness only picks the start and, through the
+    // tight gate, which points take part; the value is LiDAR's (hard rule 1, user decision).
+    // a witness step faster than the robot can move is broken, not evidence of a moving object
+    const double dt_w = std::max(toSec(t_ref - t_prev_), 1e-3);
+    const bool plausible = d_best.translation().norm() / dt_w <= cfg_.integrity.v_max &&
+      angleOf(d_best) / dt_w <= cfg_.integrity.w_max;
+    if (cfg_.witness.resolve && best_score > 1.0 && plausible) {
+      const auto tr = WallClock::now();
+      const SE3 T_w = T_prev_ * d_best;
+      const AlignResult r = reg_.align(map_, cloud_, T_w, cfg_.witness.resolve_gate, median_range,
+        coarse_gate, 0, std::numeric_limits<std::int64_t>::min(), &T_w);
+      // At most resolve_max_degenerate unobservable directions: along one, the value is the
+      // start (as I5 keeps the seed there) and Σ is wide (degeneracy.sigma_*); floor + ceiling
+      // alone match anywhere horizontally (2-3 directions) and are refused.
+      bool ok = r.converged && r.numerical_ok && !r.blowup && r.num_points > 0 &&
+        r.degeneracy.valid && r.degeneracy.num_degenerate <= cfg_.witness.resolve_max_degenerate &&
+        static_cast<double>(r.num_inliers) / r.num_points >= cfg_.witness.resolve_min_inliers &&
+        (residuals_.size() == 0 || residuals_.median() <= 0.0 ||
+        r.residual_rms <= cfg_.integrity.residual_ratio_max * residuals_.median());
+      if (ok) {
+        const SE3 d_r = T_prev_.inverse() * r.T;
+        if (best_trans) {
+          ok = (d_r.translation() - d_best.translation()).norm() <= cfg_.cov.graph_check_min;
+        }
+        if (ok && best_rot) {ok = angleOf(d_r.so3().inverse() * d_best.so3()) <= rot_min;}
+      }
+      res_.resolve = ok ? 1 : -1;
+      if (ok) {
+        resolved = true;
+        T = r.T;
+        const double dof_r = std::max(1, r.num_inliers - 6);
+        cov_lidar = registrationCovariance(r.H, r.degeneracy, r.sum_weighted_maha / dof_r, cfg_) *
+          cfg_.witness.resolve_sigma_scale;
+        if (v.flags & (flags::DESKEW_FALLBACK | flags::SENSOR_BLOCKED | flags::IMU_MISSING |
+          flags::GYRO_GATE_DISABLED))
+        {
+          cov_lidar *= cfg_.cov.fallback_scale;
+        }
+      }
+      res_.timings.registration += msSince(tr);
     }
-    if (cover_r > 0.0) {
-      const double sr = cfg_.cov.graph_check_scale * cover_r;
-      cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+    if (!resolved) {
+      if (cover_t > 0.0) {
+        const double st = cfg_.cov.graph_check_scale * cover_t;
+        cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+      }
+      if (cover_r > 0.0) {
+        const double sr = cfg_.cov.graph_check_scale * cover_r;
+        cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+      }
     }
     graph_inflated = cover_t > 0.0 || cover_r > 0.0;
   }
@@ -682,7 +739,8 @@ void Pipeline::handleTracking(
   t0 = WallClock::now();
   // A constant-velocity deskew (IMU gap / lost) may leave rotational smear: such a scan may
   // emit an inflated factor but must not shape the map that later scans are measured against.
-  if (!(v.flags & (flags::DESKEW_FALLBACK | flags::IMU_MISSING))) {
+  // a re-solved scan contains a moving object: it must not shape the map (I57)
+  if (!resolved && !(v.flags & (flags::DESKEW_FALLBACK | flags::IMU_MISSING))) {
     maybeInsert(T, t_ref, v.verdict, a.degeneracy.num_degenerate);
   }
   if (long_clean) {longMapInsert(T, t_ref);}
@@ -698,7 +756,8 @@ void Pipeline::handleTracking(
   f.num_degenerate = degenerateDirections(a.degeneracy, f.degenerate_directions);   // LiDAR frame
   f.inlier_ratio = static_cast<float>(res_.inlier_ratio);
   f.residual_rms = static_cast<float>(a.residual_rms);
-  f.flags = v.flags | (old_used ? flags::OLD_MAP_USED : 0u);
+  f.flags = v.flags | (old_used ? flags::OLD_MAP_USED : 0u) |
+    (resolved ? flags::MOVING_OBJECT_REMOVED : 0u);
   res_.flags = f.flags;
   if (!emitter_.requestMode() &&
     (!emitter_.hasAnchor() || emitter_.overlap(cloud_, T) < cfg_.emit.overlap_new_kf))

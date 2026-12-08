@@ -41,6 +41,12 @@ void visitParams(Config & c, Visitor & v)
   v.vector("witness.use_rot", c.witness.use_rot, 4, "Per witness source: compare rotation (0/1)");
   v.vector("witness.use_trans", c.witness.use_trans, 4, "Per witness source: compare translation (0/1)");
   v.number("witness.timeout", c.witness.timeout, 0.0, 10.0, "Max witness sample age [s]");
+  v.boolean("witness.resolve", c.witness.resolve, "Moving-object re-solve from the witness pose (I57)");
+  v.number("witness.resolve_gate", c.witness.resolve_gate, 0.01, 10.0, "Re-solve correspondence gate [m]");
+  v.number("witness.resolve_min_inliers", c.witness.resolve_min_inliers, 0.0, 1.0, "Re-solve min inlier share");
+  v.number("witness.resolve_sigma_scale", c.witness.resolve_sigma_scale, 1.0, 1000.0, "Re-solve Σ scale");
+  v.integer("witness.resolve_max_degenerate", c.witness.resolve_max_degenerate, 0, 6,
+    "Re-solve: unobservable directions allowed");
   v.integer("limits.request_buffer", c.limits.request_buffer, 4, 10000, "Pending node requests");
   v.integer("limits.frame_records", c.limits.frame_records, 2, 16,
     "Accepted scans kept to answer node requests that arrive after their scan");

@@ -25,6 +25,14 @@ Vec3 Walker::positionAt(double t) const
   return path[0];
 }
 
+Vec3 Box::offsetAt(double t) const
+{
+  const double tau = t - t_move;
+  if (tau <= 0.0) {return Vec3::Zero();}
+  if (ramp > 0.0 && tau < ramp) {return velocity * (0.5 * tau * tau / ramp);}
+  return velocity * (tau - 0.5 * ramp);
+}
+
 namespace {
 
 bool rayBox(const Box & b, const Vec3 & o, const Vec3 & d, double lo, double hi, double & s)
@@ -109,7 +117,8 @@ bool Scene::raycast(const Vec3 & o, const Vec3 & d, double min_range, double max
   double s = 0.0;
   for (const auto & b : boxes) {
     if (t < b.t_from || t >= b.t_to) {continue;}
-    if (rayBox(b, o, d, min_range, best, s)) {best = s; refl = b.reflectivity; found = true;}
+    const Vec3 ob = t > b.t_move ? Vec3(o - b.offsetAt(t)) : o;   // box moved by offset
+    if (rayBox(b, ob, d, min_range, best, s)) {best = s; refl = b.reflectivity; found = true;}
   }
   for (const auto & c : cylinders) {
     if (rayCylinder(c.x, c.y, c.radius, c.z_min, c.z_max, o, d, min_range, best, s)) {

@@ -119,7 +119,7 @@ std::vector<std::string> scenarioNames()
 {
   return {"room", "warehouse", "corridor", "open_field", "stairs", "crowd", "turn180",
     "imu_dropout", "clock_jump", "ptp_loss", "point_dropout", "lens_blocked", "leg_in_fov",
-    "revisit_station"};
+    "revisit_station", "departing_train", "walking_train"};
 }
 
 std::vector<std::string> faultSuiteNames()
@@ -250,6 +250,33 @@ Scenario makeScenario(const std::string & name, std::uint64_t seed)
     .moveTo(Vec3(16.0, -2.5, 0.5), 0.8).turnTo(M_PI, 1.2)
     .moveTo(Vec3(3.0, 0.0, 0.5), 0.8).moveTo(Vec3(-1.0, 0.0, 0.5), 0.6)
     .moveTo(Vec3(-25.0, 0.0, 0.5), 1.0).turnTo(0.0, 1.2).moveTo(Vec3(-10.0, 0.0, 0.5), 1.0).still(1.0);
+    sc.trajectory = t;
+  } else if (name == "departing_train" || name == "walking_train") {
+    // Moving-object scenario (step 5, DECISIONS I57): a platform with a train of 12 m cars
+    // (1.2 m gaps: structure along the track) on the +y side; few static features along x on
+    // the -y side. The train departs at t = 8 s (+x, 0 -> 2.5 m/s in 4 s). departing_train:
+    // the robot stands next to it; walking_train: the robot walks along the platform.
+    Scene & s = sc.scene;
+    s.rects.push_back(Rect{Vec3(0.0, 0.0, 0.0), Vec3::UnitX(), Vec3::UnitY(), 80.0, 20.0, 30.f});
+    s.rects.push_back(Rect{Vec3(0.0, -9.0, 3.0), Vec3::UnitX(), Vec3::UnitZ(), 80.0, 3.0, 45.f});
+    for (int i = 0; i < 8; ++i) {
+      s.cylinders.push_back(Cylinder{-35.0 + 10.0 * i, -6.5, 0.3, 0.0, 5.0, 55.f});
+    }
+    std::uniform_real_distribution<double> ux(-30.0, 30.0);
+    for (int i = 0; i < 4; ++i) {s.addBox(Vec3(ux(rng), -7.5, 0.4), Vec3(1.6, 0.5, 0.8), 0.0, 50.f);}
+    for (int k = 0; k < 9; ++k) {
+      s.addBox(Vec3(-50.0 + 13.2 * k, 3.6, 2.1), Vec3(12.0, 3.0, 3.8), 0.0, 60.f);
+      Box & car = s.boxes.back();
+      car.velocity = Vec3(2.5, 0.0, 0.0);
+      car.t_move = 8.0;
+      car.ramp = 4.0;
+    }
+    Trajectory t(Vec3(-6.0, -1.0, 0.5), 0.0);
+    if (name == "departing_train") {
+      t.still(28.0);
+    } else {
+      t.still(3.0).moveTo(Vec3(14.0, -1.0, 0.5), 0.8).still(2.0);
+    }
     sc.trajectory = t;
   } else if (name == "turn180") {
     furnishedRoom(sc.scene, rng, 14.0, 10.0, 3.2, 14, 6, 3.5, 1.0);
