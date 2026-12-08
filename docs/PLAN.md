@@ -29,6 +29,9 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
    `time_offset.py` or the gyro-vs-GT method (TUNING §2).
    2026-12-06: diagnosis vs FAST-LIO2 and the `lo_lio_example` IMU+LiDAR backend (I50–I52);
    open: a drift- and dynamic-object-safe persistent map is the remaining lever (I52).
+   2026-12-08: persistent 1 km map + witness feedback + moving-object re-solve (I54–I57, opt-in,
+   branch `feat/persistent-map`) passes the GrandTour gate. Turning it on by default is the
+   owner's call. Open: LOSTs 20 → 32 and Orin p99 (LIO_REPORT §8.3).
 3. Integration into a real backend (e.g. `factor_graph_estimator`) is done in that repo by its
    owner, against [INTEGRATION.md](INTEGRATION.md); STRIDE is not a FAST-LIO drop-in (I40).
 4. PR #1 `feat/stride-lo` → `main` opened 2026-11-23 (https://github.com/Avnish2105/stride-lo/pull/1); merge is the owner's call.
@@ -36,6 +39,14 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 ## Results log
 
 (numbers per phase: RPE, NEES, availability, timing, false accepts)
+
+- **Persistent 1 km map + moving-object re-solve** (2026-12-08, branch `feat/persistent-map`,
+  I54–I57, LIO_REPORT §8). Opt-in, flag-off bit-identical. 31 clean-GT missions (pm8): 0
+  STRIDE-caused false accepts, 0 lost tracks, raw ATE median 0.310 → 0.131 m (FAST-LIO2 0.232),
+  per mission 1.36× → 1.09× FAST-LIO2 (15/31 better), 0.1 s 10.7 → 10.6 mm, B ATE 0.441 → 0.362 m,
+  LOSTs 20 → 32 (SBB-1, HIL-1), peak RSS 226 → 597 MB, laptop p99 33–55 ms alone (re-bin spikes
+  ≤ 140 ms). Sim: departing / walking train 2 / 216 → 0 false accepts; lying witnesses 0 accepted.
+  Tests: 109/109.
 
 - **Long map 300 s** (2026-12-07, branch `feat/long-map-300s`, I53, LIO_REPORT §7). Opt-in
   `long_map.enable`, default off (flag-off output identical on 7 bags vs 3b03b9b; tests 98/98).

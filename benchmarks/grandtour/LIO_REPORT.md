@@ -296,3 +296,61 @@ python3 benchmarks/grandtour/long_map_report.py checks lm300         # check cou
 scripts/check_flag_off.sh run new install && scripts/check_flag_off.sh compare base new   # flag-off identity
 ```
 `missions31` = `long_map_report.py`'s `clean_missions()` (three_hat.json GT < 5 mm, without ICE-1).
+
+## 8. Persistent 1 km map + moving-object re-solve (opt-in; session of 2026-12-08, branch `feat/persistent-map`)
+New keys, all default **off** (flag-off output bit-identical, SBB-1 hash `29ce934eb52b1305`):
+`seed.graph_gate_observable` (I54), `witness.*` + I55 floors (`cov.graph_check_min` 0.04,
+`cov.graph_check_rot_min_deg` 0.4), `map.persistent` (I56), `witness.resolve` (I57). §1–§7 are
+unchanged.
+
+**Result: the acceptance gate passes.** Defaults are still off; switching them on is the owner's call.
+
+### 8.1 Gate (31 clean-GT missions, run `pm8`: hybrid persistent map + I54 + I55 + I57)
+| item | required | result | |
+|---|---|---|---|
+| STRIDE-caused false accepts | 0 | 0 (the 4 shared GT glitches only) | pass |
+| lost track (C or B ATE > 10 m) | 0 | 0; SBB-1 0.644 m (baseline 2.49) | pass |
+| median raw (C) ATE | < 0.310 m, aim ≤ 0.232 | **0.131 m** | pass |
+| 0.1 s translation error | ≤ 11.4 mm | 10.6 mm | pass |
+| zero allocations / deterministic / flag-off identical | yes | yes (109/109 tests incl. `NoAllocationPerScan`, SBB-1 hash) | pass |
+
+The median is a jumpy statistic here. The sorted per-mission values have a gap between 0.150 and
+0.223 m, so one mission (PIL-1 0.599 → 0.131 m) moves it by 0.07 m. The paired view is fairer.
+Per mission, pm8 raw ATE is 1.09× FAST-LIO2's (geometric mean over the missions where both stay
+< 10 m), better on 15/31. Today's build is 1.36× (11/31). FAST-LIO2 diverges on 4 missions,
+STRIDE on none.
+
+### 8.2 Numbers (medians; `data/grandtour/lio/cmp_pm8/SUMMARY.md`)
+| run | A 0.1 s [mm] | B ATE [m] | C ATE [m] | vs FAST-LIO2 per mission | STRIDE FA | lost tracks | LOSTs |
+|---|---|---|---|---|---|---|---|
+| today (30 s map) | 10.7 | 0.441 | 0.310 | 1.36×, 11/31 | 0 | 0 | 20 |
+| plain 1 km map, no checks (Stage 0) | 11.4 | | 0.149 | 1.07×, 15/31 | 7 | 1 (SBB-1) | 27 |
+| 1 km, confirmed static only (5 scans / 3 s) + guard (pm6) | 10.9 | | 0.261 | 1.19×, 13/31 | 0 | 0 | 22 |
+| hybrid: keep all + carving + cube + guard (pm7) | 11.2 | 0.377 | 0.154 | 1.12×, 14/31 | 0 | 0 | 22 |
+| **pm7 + moving-object re-solve (pm8)** | **10.6** | 0.362 | **0.131** | **1.09×, 15/31** | 0 | 0 | 32 |
+| FAST-LIO2 | 11.3 | 0.235 | 0.232 | | | 4 diverged | |
+
+Named missions, raw ATE [m] (today / pm7 / pm8 / FAST-LIO2): SBB-1 2.492 / 0.663 / 0.644 / 0.250,
+PIL-1 0.599 / 0.154 / 0.131 / 0.156, KAEB-1 0.362 / 0.387 / 0.378 / 0.129, HIL-1 0.452 / 0.385 /
+0.376 / 0.310, LEICA-1 0.054 / 0.043 / 0.043 / 0.050.
+
+### 8.3 Cost and open risks
+- **LOSTs 20 → 32**, almost all on SBB-1 (6 → 14) and HIL-1 (0 → 3). Track is kept (chains
+  restart, no false accept), but availability drops slightly (A coverage 0.912 → 0.908). Not yet
+  explained.
+- **Timing (laptop, one replay alone):** total p99 PIL-1 33 ms, KAEB-1 55 ms. Extra solves (guard
+  + re-solve) p99 16 / 28 ms. The worst scans are re-bins of a large map (70–140 ms; 264 ms max in
+  the 3-parallel suite). Est. Orin ×1.75: KAEB-1 p99 ≈ 95 ms, above the 50 ms spec. Two cuts
+  were tried and dropped: a 30 s re-bin hysteresis left the map at the wrong scale (PIL-1
+  0 → 9 LOSTs), and a 2-iteration guard did not converge on 90 % of guarded scans.
+- **Memory:** peak RSS 597 MB (SPX-1) vs 226 MB today (capacities 1.5 M fine / 300 k coarse).
+- **B ATE** (gaps bridged by the robot estimator) stays 0.36 m vs FAST-LIO2 0.235. The remaining
+  gap is availability (rejected scans), not drift.
+- **Moving objects on real data** are a hypothesis. 2 % of scans were re-solved, but there is no
+  per-scan GT of what moved. The train cases are verified in simulation only (departing train
+  2 → 0 false accepts, walking train 216 → 0; lying witnesses never accepted).
+
+### 8.4 Reproduce
+```bash
+benchmarks/grandtour/run_stride_variant.sh pm8 - 3 "map.persistent=true;seed.graph_gate_observable=true;cov.graph_check_min=0.04;cov.graph_check_rot_min_deg=0.4;witness.resolve=true;limits.map_fine_capacity=1500000;limits.map_coarse_capacity=300000" $(cat data/grandtour/lio/missions31.txt)
+```

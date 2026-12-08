@@ -32,6 +32,7 @@ If you have no backend yet, `lo_graph_demo` (section 5) is a minimal iSAM2 graph
 | `topics.imu` | `sensor_msgs/Imu` | yes (degrades without it) | Gyro for deskew and seed. The Mid-360's internal IMU is fine; set `imu.accel_scale` 9.80665 (the driver reports g). |
 | `topics.joints` | `sensor_msgs/JointState` | no | Leg self-filter by forward kinematics (needs a URDF) and standstill detection. |
 | `topics.graph_odom` | `nav_msgs/Odometry` | no | Your backend's odometry, used **only** to seed translation. It is sanity-gated, and ignored for 2 s once it fails. |
+| `topics.witnesses` + `witness.count` | `nav_msgs/Odometry` list | no | Optional feedback (leg odometry, camera SLAM/VIO, wheel, your estimator), DECISIONS I55/I57. A witness never enters the factor's value: when it disagrees with LiDAR, Σ is widened, or (with `witness.resolve`) LiDAR re-solves from the witness pose on the static points only. Off when empty. |
 | `topics.node_request` | `lo_msgs/NodeRequest` | for request mode | One message per graph node time (section 4). |
 | `topics.ptp_offset` | `std_msgs/Float64` | no | PTP offset [s] from your PTP monitor (clock-drift check). |
 | TF | `/tf_static` | if `extrinsics.source: tf` | `base → lidar` and `lidar → imu`. Alternatively set `extrinsics.source: params` with `extrinsics.base_lidar` / `extrinsics.lidar_imu` as `[x y z qx qy qz qw]`. |
@@ -62,7 +63,9 @@ All decisions use message stamps. LiDAR and IMU must share a clock (PTP, or the 
   - `LOW_CONFIDENCE`: the whole of Σ is inflated, e.g. after a deskew fallback, IMU loss, a blocked sensor or recovery.
   - All three are safe to add, because Σ already reflects the doubt. Dropping `LOW_CONFIDENCE` is a policy choice.
 - **`chain_id`.** Increments when STRIDE restarts its map, after LOST or after a long gap. **No factor ever connects two chains.** Your backend must bridge a chain break with its own IMU or leg factors.
-- **`flags`.** Bitfield with the reasons (see `lo_msgs/msg/LoFactor.msg`). Log them; you don't need them for correctness.
+- **`flags`.** Bitfield with the reasons (see `lo_msgs/msg/LoFactor.msg`). Log them; you don't need them for correctness. Two only appear with opt-in features:
+  - `FLAG_OLD_MAP_USED` (8192): with `map.persistent`, part of the match was on map content older than `map.ttl`. Σ already covers how far that old content moved the pose (I56).
+  - `FLAG_MOVING_OBJECT_REMOVED` (16384): a witness disagreed, and LiDAR re-solved on the static points from the witness's pose. The value is still LiDAR-only, and Σ is 4× wider (I57).
 - **`hessian_eigenvalues`, `degenerate_directions`, `inlier_ratio`, `residual_rms`.** For diagnostics.
 
 ## 4. Emit modes

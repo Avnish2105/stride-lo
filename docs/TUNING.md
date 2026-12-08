@@ -102,6 +102,21 @@ ros2 run lo_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground_tru
   - `cov.graph_check_min` / `cov.graph_check_scale` (I49): translation σ covers the difference
     between LO's step and the graph odometry's step when it exceeds the threshold. Size the
     threshold from the `graph=` column of `lo_replay --verbose` on good scans (p99.9).
+- **Opt-in drift and moving-object features** (DECISIONS I54–I57, LIO_REPORT §8). All are off
+  by default. GrandTour used:
+  `map.persistent=true; seed.graph_gate_observable=true; cov.graph_check_min=0.04;
+  cov.graph_check_rot_min_deg=0.4; witness.resolve=true; limits.map_fine_capacity=1500000;
+  limits.map_coarse_capacity=300000` (about 0.3 GB more memory).
+  - `map.persistent`: a FAST-LIO-style map that remembers a 1 km cube (`map.cube_half` 500 m).
+    `map.confirm_scans` / `map.confirm_span` keep only content seen in that many scans over that
+    span. The default 1 / 0 s keeps everything, which was the most accurate on GrandTour.
+    `map.carve_*` removes old content that newer rays pass through. The guard
+    (`map.guard_old_share`, `map.guard_scale`) widens Σ by the pull of old content.
+  - Re-binning stays on. Freezing the voxel size, capping it (`map.rebin_max_voxels`) or rate
+    limiting it lost track or LOSTs on KAEB-1/3 and PIL-1. A re-bin of a large map is the slowest
+    scan (100–300 ms laptop).
+  - `witness.resolve`: size `witness.resolve_max_degenerate` at 1. With 0, every train re-solve
+    was refused. With more, a floor-and-ceiling-only scan "agrees" with any witness.
 - **Before blaming STRIDE for a false accept**, compare it with a third source:
   the GrandTour data tool `fa_vs_bridge.py` (gitignored `data/grandtour/tools/`) shows whether GT disagrees with both STRIDE and the
   robot estimator (a GT glitch) or STRIDE disagrees with both. Size `integrity.gyro_rot_max_deg`
