@@ -289,7 +289,7 @@ int main(int argc, char ** argv)
   const lo::TimeNs req_period = lo::fromSec(1.0 / a.request_rate);
   rclcpp::Serialization<lo_msgs::msg::LoFactor> ser_factor;
   // The CDR serializer skips alignment padding without writing it, so a fresh buffer hashes
-  // whatever the allocator returned (same values, different hash; main 9e157da, I42 there).
+  // whatever the allocator returned (seen on the Orin: same values, different hash, I59).
   // Serialize into one reused buffer that is zeroed first, so padding is always 0.
   rclcpp::SerializedMessage sm(4096);
   const auto wall0 = std::chrono::steady_clock::now();
