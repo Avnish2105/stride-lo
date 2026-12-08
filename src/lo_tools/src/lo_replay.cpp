@@ -63,6 +63,8 @@ struct Args
   std::string fastlio_topic = "/Odometry";
   bool verbose = false;
   std::string scan_log;   ///< per-scan CSV (timing + long-map decision)
+  std::string cloud_dump; ///< binary dump of deskewed registration clouds (analysis only)
+  double dump_from = 0.0, dump_to = -1.0;   ///< dump window [s from the first scan]
 };
 
 void usage()
@@ -71,7 +73,10 @@ void usage()
     "lo_replay --bag DIR [--robot anymal_c|default|stride_rig] [--out DIR] [--config FILE]...\n"
     "          [--set name=value]... [--requests-from TOPIC | --requests-imu TOPIC [--request-rate HZ]]\n"
     "          [--request-latency S] [--start S] [--duration S] [--arrival bag|stamp] [--gt TOPIC]\n"
-    "          [--verbose] [--scan-log FILE]\n"
+    "          [--verbose] [--scan-log FILE] [--cloud-dump FILE [--dump-window S0:S1]]\n"
+    "  --cloud-dump FILE: per scan in the window (seconds from the first scan): t_ref, verdict,\n"
+    "                     T_odom_lidar, T_odom_base (4x4 row-major doubles), n, n x float xyz\n"
+    "                     (deskewed registration cloud, LiDAR frame at t_ref)\n"
     "  --request-latency S: deliver --requests-from requests at stamp + S (a backend that publishes\n"
     "                       NodeRequest at node creation) instead of their bag receive time\n");
 }
@@ -119,6 +124,14 @@ int main(int argc, char ** argv)
     else if (s == "--gt") {a.gt_topic = next();}
     else if (s == "--verbose") {a.verbose = true;}
     else if (s == "--scan-log") {a.scan_log = next();}
+    else if (s == "--cloud-dump") {a.cloud_dump = next();}
+    else if (s == "--dump-window") {
+      const std::string w = next();
+      const auto c = w.find(':');
+      if (c == std::string::npos) {usage(); return 2;}
+      a.dump_from = std::stod(w.substr(0, c));
+      a.dump_to = std::stod(w.substr(c + 1));
+    }
     else {usage(); return 2;}
   }
   if (a.bag.empty()) {usage(); return 2;}
@@ -293,9 +306,12 @@ int main(int argc, char ** argv)
     if (scan_log) {
       std::fprintf(scan_log, "t_ref,verdict,total_ms,long_ms,long_status,long_overlap,long_inliers,"
         "long_chi2,raw_t,raw_r_deg,applied_t,applied_r_deg,conflict_ratio,dynamic_ratio,inserted,"
-        "flushed,failed_submap,num_degenerate\n");
+        "flushed,failed_submap,num_degenerate,map_voxels\n");
     }
   }
+  std::FILE * cloud_dump = a.cloud_dump.empty() ? nullptr : std::fopen(a.cloud_dump.c_str(), "wb");
+  std::vector<float> dump_xyz;
+  lo::TimeNs first_scan_t = -1;
   std::vector<double> scan_ms;
   scan_ms.reserve(1 << 16);
   auto process_pending = [&]() {
@@ -305,13 +321,33 @@ int main(int argc, char ** argv)
       ++scans;
       scan_ms.push_back(r.timings.total);
       if (scan_log) {
-        std::fprintf(scan_log, "%.6f,%s,%.3f,%.3f,%s,%d,%d,%.4g,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%d,%d,%d,%d\n",
+        std::fprintf(scan_log, "%.6f,%s,%.3f,%.3f,%s,%d,%d,%.4g,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%d,%d,%d,%d,%zu\n",
           lo::toSec(r.t_ref), lo::toString(r.verdict), r.timings.total, r.timings.long_map,
           lo::toString(static_cast<lo::LongStatus>(r.long_status)), r.long_overlap, r.long_inliers,
           r.long_chi2, r.long_delta_raw.tail<3>().norm(), r.long_delta_raw.head<3>().norm() * lo::kRadToDeg,
           r.long_delta_applied.tail<3>().norm(), r.long_delta_applied.head<3>().norm() * lo::kRadToDeg,
           r.long_conflict_ratio, r.long_dynamic_ratio, r.long_inserted ? 1 : 0, r.long_flushed ? 1 : 0,
-          r.long_failed_submap, r.num_degenerate);
+          r.long_failed_submap, r.num_degenerate, pipeline.localMap().size());
+      }
+      if (first_scan_t < 0) {first_scan_t = r.t_ref;}
+      const double rel = lo::toSec(r.t_ref - first_scan_t);
+      if (cloud_dump && rel >= a.dump_from && (a.dump_to < 0 || rel <= a.dump_to)) {
+        const lo::Cloud & c = pipeline.deskewedCloud();
+        const double t = lo::toSec(r.t_ref);
+        const std::int32_t v = static_cast<std::int32_t>(r.verdict);
+        const Eigen::Matrix<double, 4, 4, Eigen::RowMajor> Tl = r.T_odom_lidar.matrix();
+        const Eigen::Matrix<double, 4, 4, Eigen::RowMajor> Tb = r.T_odom_base.matrix();
+        const std::int32_t n = static_cast<std::int32_t>(c.size());
+        dump_xyz.resize(3 * c.size());
+        for (std::size_t i = 0; i < c.size(); ++i) {
+          for (int k = 0; k < 3; ++k) {dump_xyz[3 * i + k] = static_cast<float>(c.points[i](k));}
+        }
+        std::fwrite(&t, sizeof t, 1, cloud_dump);
+        std::fwrite(&v, sizeof v, 1, cloud_dump);
+        std::fwrite(Tl.data(), sizeof(double), 16, cloud_dump);
+        std::fwrite(Tb.data(), sizeof(double), 16, cloud_dump);
+        std::fwrite(&n, sizeof n, 1, cloud_dump);
+        std::fwrite(dump_xyz.data(), sizeof(float), dump_xyz.size(), cloud_dump);
       }
       write_factors(r.factors);
       if (r.pose_valid) {
@@ -445,6 +481,7 @@ int main(int argc, char ** argv)
   if (inject_requests) {inject_until(std::numeric_limits<lo::TimeNs>::max() / 2);}
   writer.close();
   if (scan_log) {std::fclose(scan_log);}
+  if (cloud_dump) {std::fclose(cloud_dump);}
   pipeline.updatePercentiles();
   auto whole_pct = [&](double p) {
       if (scan_ms.empty()) {return 0.0;}
