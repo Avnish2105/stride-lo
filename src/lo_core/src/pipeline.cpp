@@ -555,6 +555,37 @@ void Pipeline::handleTracking(
     }
   }
   SE3 T = a.T;
+
+  // Old-map guard (persistent map, DECISIONS I56). Before touch(): "old" = not matched or
+  // inserted for map.ttl, i.e. content today's map would no longer hold. When a scan leans on
+  // it, solve again on young content only; the factor keeps T (anchoring to the old map is
+  // the point) and Σ covers the gap. Young-only solve failed: fixed floor.
+  bool old_used = false, guard_failed = false;
+  double guard_t = 0.0, guard_r = 0.0;
+  if (map_.persistent() && cfg_.map.guard_old_share > 0.0 && a.converged && a.num_inliers > 0) {
+    const TimeNs young_from = t_ref - fromSec(cfg_.map.ttl);
+    const int old_n = reg_.countOldInliers(map_.fine(), young_from);
+    res_.old_share = static_cast<double>(old_n) / a.num_inliers;
+    if (res_.old_share > cfg_.map.guard_old_share) {
+      old_used = true;
+      const auto tg = WallClock::now();
+      // fine stage only, from T: converges in a few iterations; directions the young content
+      // cannot see are reset to the seed as in the main solve (I5), so the gap stays honest
+      const AlignResult y = reg_.align(map_, cloud_, seed.T_seed, tau, median_range,
+        coarse_gate, 0, young_from, &T);
+      const double y_ratio = y.num_points ? static_cast<double>(y.num_inliers) / y.num_points : 0.0;
+      if (y.converged && y.numerical_ok && !y.blowup && y_ratio >= cfg_.integrity.inlier_min) {
+        const SE3 gap = y.T.inverse() * T;
+        guard_t = gap.translation().norm();
+        guard_r = angleOf(gap);
+        res_.guard_dev_m = guard_t;
+        res_.guard_dev_deg = guard_r * kRadToDeg;
+      } else {
+        guard_failed = true;
+      }
+      res_.timings.registration += msSince(tg);
+    }
+  }
   map_.touch(cloud_, T, t_ref);
 
   // covariance (docs/DESIGN.md "Covariance model", DECISIONS I4)
@@ -627,6 +658,13 @@ void Pipeline::handleTracking(
     }
     graph_inflated = cover_t > 0.0 || cover_r > 0.0;
   }
+  if (old_used) {
+    const double st = guard_failed ? cfg_.map.guard_fail_trans : cfg_.map.guard_scale * guard_t;
+    const double sr = guard_failed ? cfg_.map.guard_fail_rot_deg * kDegToRad :
+      cfg_.map.guard_scale * guard_r;
+    cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+    cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+  }
 
   // Long map (I53, opt-in): may move T by a checked, rate-limited correction. Only a clean
   // ACCEPT is eligible; every failed check leaves T_r and Σ_r (the emitter covers corrections).
@@ -660,7 +698,8 @@ void Pipeline::handleTracking(
   f.num_degenerate = degenerateDirections(a.degeneracy, f.degenerate_directions);   // LiDAR frame
   f.inlier_ratio = static_cast<float>(res_.inlier_ratio);
   f.residual_rms = static_cast<float>(a.residual_rms);
-  f.flags = v.flags;
+  f.flags = v.flags | (old_used ? flags::OLD_MAP_USED : 0u);
+  res_.flags = f.flags;
   if (!emitter_.requestMode() &&
     (!emitter_.hasAnchor() || emitter_.overlap(cloud_, T) < cfg_.emit.overlap_new_kf))
   {
@@ -789,6 +828,8 @@ void Pipeline::maybeInsert(const SE3 & T, TimeNs t_ref, Verdict v, int num_degen
     if (d.translation().norm() < cfg_.map.insert_dist &&
       angleOf(d) < cfg_.map.insert_rot_deg * kDegToRad)
     {
+      // persistent map (I56): every clean scan counts towards confirming the voxels it sees
+      map_.observe(cloud_, T, t_ref);
       return;
     }
   }
@@ -797,7 +838,9 @@ void Pipeline::maybeInsert(const SE3 & T, TimeNs t_ref, Verdict v, int num_degen
     last_stale_check_ = t_ref;
   }
   if (map_.needsRebin(res_.voxel_size)) {map_.rebin(res_.voxel_size);}
+  diag_.map_carved += map_.carve(cloud_, T);
   diag_.map_points_dropped += map_.insert(cloud_, T, t_ref);
+  map_.observe(cloud_, T, t_ref);   // after the insert: the creating scan counts too
   T_last_insert_ = T;
   has_insert_ = true;
   res_.map_updated = true;
@@ -925,6 +968,10 @@ void Pipeline::fillDiagnostics()
   diag_.imu_rate = imu_.rate();
   diag_.map_fine = map_.fine().size();
   diag_.map_coarse = map_.coarse().size();
+  if (map_.persistent() && res_.t_ref - last_old_count_ >= 10 * kNsPerSec) {
+    diag_.map_old = map_.countOld(res_.t_ref);   // O(map): every 10 s only
+    last_old_count_ = res_.t_ref;
+  }
   diag_.voxel = res_.voxel_size;
   diag_.gate = gate_.tau();
   diag_.gyro_bias = bias_.bias();

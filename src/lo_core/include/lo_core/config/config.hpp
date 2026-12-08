@@ -244,6 +244,29 @@ struct Config
     int max_pts_voxel = 20;
     double radius = 80.0;                  ///< [m]
     double ttl = 30.0;                     ///< unseen voxels removed after this [s]
+    /// Persistent 1 km map (FAST-LIO style, DECISIONS I56). Off: everything below unused.
+    /// On: fixed voxel size (no re-binning), voxels kept past `ttl` only once confirmed static,
+    /// cube crop instead of `radius`, farthest-first eviction, free-space carving.
+    bool persistent = false;
+    double cube_half = 500.0;              ///< L-inf crop around the robot [m]
+    /// Re-binning costs ~0.5 ms per 1000 voxels (laptop): optionally allowed only while the fine
+    /// level holds fewer voxels. Default unlimited: a voxel size frozen too fine broke KAEB-1/3
+    /// (chain breaks), a cap of 150k still broke KAEB-3.
+    int rebin_max_voxels = 100000000;
+    int confirm_scans = 5;                 ///< confirmed: observed in this many scans ...
+    double confirm_span = 3.0;             ///< ... spread over at least this long [s]
+    double observe_period = 0.2;           ///< count at most one observation per period [s]
+    int carve_rays = 512;                  ///< free-space rays per inserted scan (0 = off)
+    double carve_max_range = 40.0;         ///< [m]
+    double carve_margin_voxels = 2.0;      ///< stop this many voxels before the endpoint
+    double carve_margin_range = 0.02;      ///< ... plus this share of the range
+    int carve_min_misses = 3;              ///< carved: misses >= this and misses > hits
+    /// Old-map guard: when more than this share of the inliers lie on old content (last hit
+    /// before map.ttl), solve again on young content only; Σ covers guard_scale x the gap.
+    double guard_old_share = 0.05;         ///< 0 = guard off
+    double guard_scale = 3.0;
+    double guard_fail_trans = 0.10;        ///< young-only solve failed: Σ += this² [m]
+    double guard_fail_rot_deg = 1.0;       ///< ... and this² [deg]
   } map;
 
   /// Long-lived, safety-checked second map tier (docs/design/long_map.md, DECISIONS I53).

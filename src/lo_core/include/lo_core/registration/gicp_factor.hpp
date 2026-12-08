@@ -9,6 +9,7 @@
 // away from the source point's normal (dot < min_cos), the correspondence is dropped.
 #pragma once
 
+#include <cstdint>
 #include <limits>
 
 #include "lo_core/map/local_map.hpp"
@@ -24,6 +25,8 @@ struct FactorParams
   /// Keep the correspondences of the previous linearisation (final fine iterations, so the
   /// Gauss-Newton converges on a fixed set instead of chattering between voxels).
   bool reuse{false};
+  /// Persistent map guard (I56): ignore voxels last hit before this stamp (young-only solve).
+  std::int64_t min_last_hit{std::numeric_limits<std::int64_t>::min()};
 };
 
 struct GicpFactor
@@ -57,7 +60,8 @@ struct GicpFactor
       std::size_t k = 0;
       double d2 = 0.0;
       if (!small_gicp::traits::nearest_neighbor_search(tree, p4, &k, &d2) ||
-        rejector(target, source, T, k, source_index, d2))
+        rejector(target, source, T, k, source_index, d2) ||
+        target.infos[target.voxel_id(k)].last_hit < params->min_last_hit)
       {
         return false;
       }

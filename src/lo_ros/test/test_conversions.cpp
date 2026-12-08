@@ -24,6 +24,7 @@ TEST(Conversions, FlagAndHealthConstantsMatchTheMessage)
   EXPECT_EQ(Msg::FLAG_GYRO_GATE_DISABLED, lo::flags::GYRO_GATE_DISABLED);
   EXPECT_EQ(Msg::FLAG_REQUESTED, lo::flags::REQUESTED);
   EXPECT_EQ(Msg::FLAG_BIAS_UNCALIBRATED, lo::flags::BIAS_UNCALIBRATED);
+  EXPECT_EQ(Msg::FLAG_OLD_MAP_USED, lo::flags::OLD_MAP_USED);
 }
 
 TEST(Conversions, FactorRoundTripKeepsOrderAndQuaternion)

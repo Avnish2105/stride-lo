@@ -221,6 +221,22 @@ void visitParams(Config & c, Visitor & v)
   v.integer("map.max_pts_voxel", c.map.max_pts_voxel, 1, 100000, "Contributions per voxel");
   v.number("map.radius", c.map.radius, 1.0, 10000.0, "Map radius crop [m]");
   v.number("map.ttl", c.map.ttl, 0.1, 3600.0, "Voxel time-to-live [s]");
+  v.boolean("map.persistent", c.map.persistent, "Persistent 1 km map (I56)");
+  v.number("map.cube_half", c.map.cube_half, 1.0, 10000.0, "Persistent map L-inf crop [m]");
+  v.integer("map.rebin_max_voxels", c.map.rebin_max_voxels, 0, 100000000,
+    "Persistent map: re-bin only below this many voxels");
+  v.integer("map.confirm_scans", c.map.confirm_scans, 1, 60000, "Scans to confirm a voxel static");
+  v.number("map.confirm_span", c.map.confirm_span, 0.0, 3600.0, "Time span to confirm [s]");
+  v.number("map.observe_period", c.map.observe_period, 0.0, 10.0, "Observation period [s]");
+  v.integer("map.carve_rays", c.map.carve_rays, 0, 100000, "Carving rays per insert");
+  v.number("map.carve_max_range", c.map.carve_max_range, 0.0, 1000.0, "Carving range [m]");
+  v.number("map.carve_margin_voxels", c.map.carve_margin_voxels, 0.0, 100.0, "Carve end margin [voxels]");
+  v.number("map.carve_margin_range", c.map.carve_margin_range, 0.0, 1.0, "Carve end margin [share of range]");
+  v.integer("map.carve_min_misses", c.map.carve_min_misses, 1, 60000, "Misses to carve a voxel");
+  v.number("map.guard_old_share", c.map.guard_old_share, 0.0, 1.0, "Old-map guard trigger share");
+  v.number("map.guard_scale", c.map.guard_scale, 0.0, 100.0, "Old-map guard Σ scale");
+  v.number("map.guard_fail_trans", c.map.guard_fail_trans, 0.0, 100.0, "Guard failed: Σ trans [m]");
+  v.number("map.guard_fail_rot_deg", c.map.guard_fail_rot_deg, 0.0, 180.0, "Guard failed: Σ rot [deg]");
   // ---- long map (opt-in, docs/design/long_map.md) ----
   v.boolean("long_map.enable", c.long_map.enable, "Use the safety-checked long-lived map tier");
   v.number("long_map.horizon", c.long_map.horizon, 1.0, 3600.0, "Long-map memory [s]");

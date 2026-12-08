@@ -8,6 +8,9 @@
 //  Converged when |d_rot| < rot_eps and |d_trans| < trans_eps.
 #pragma once
 
+#include <cstdint>
+#include <limits>
+
 #include <vector>
 
 #include "lo_core/config/config.hpp"
@@ -86,7 +89,11 @@ public:
   /// gate.max / gicp.coarse_iters, RECOVERING uses the wider recovery values.
   AlignResult align(
     const LocalMap & map, const Cloud & cloud, const SE3 & T_seed, double tau, double L,
-    double coarse_gate, int coarse_iters);
+    double coarse_gate, int coarse_iters,
+    std::int64_t min_last_hit = std::numeric_limits<std::int64_t>::min(),
+    const SE3 * T_start = nullptr);   ///< start here (default T_seed); degenerate axes still = seed
+  /// Inliers of the last fine stage whose voxel was last hit before `stamp` (old content).
+  int countOldInliers(const VoxelMap & fine, std::int64_t stamp) const;
 
   /// Gauss-Newton against recent fine + long map from T_r (no coarse stage), on at most
   /// limits.long_map_reg_points points. Stops before iterating if fewer than min_long long-map

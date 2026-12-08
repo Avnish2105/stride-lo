@@ -1,0 +1,53 @@
+--- a/src/third_party/small_gicp/include/small_gicp/ann/fixed_incremental_voxelmap.hpp	2026-12-08 12:58:51.125266146 +0000
++++ b/src/third_party/small_gicp/include/small_gicp/ann/fixed_incremental_voxelmap.hpp	2026-12-08 12:58:51.155393522 +0000
+@@ -187,6 +187,50 @@
+     }
+   }
+ 
++  /// @brief Evict the `count` voxels with the lowest key(i) (ties: lower index first).
++  ///        STRIDE patch 0005: e.g. key = -distance for farthest-first eviction.
++  template <typename KeyFn>
++  void evict_lowest(size_t count, const KeyFn& key) {
++    count = std::min(count, size_);
++    if (count == 0) {
++      return;
++    }
++    for (size_t i = 0; i < size_; i++) {
++      lru_scratch_[i] = {key(i), static_cast<std::int32_t>(i)};
++    }
++    auto first = lru_scratch_.begin();
++    std::nth_element(first, first + (count - 1), first + size_);
++    for (size_t k = 0; k < count; k++) {
++      flags_[lru_scratch_[k].second] |= kEvict;
++    }
++    size_t i = 0;
++    while (i < size_) {
++      if (flags_[i] & kEvict) {
++        flags_[i] &= static_cast<std::uint8_t>(~kEvict);
++        remove_at(i);
++      } else {
++        i++;
++      }
++    }
++  }
++
++  /// @brief Remove every voxel for which pred(index) is true (STRIDE patch 0005).
++  /// @return Number of removed voxels.
++  template <typename Pred>
++  size_t remove_if(const Pred& pred) {
++    size_t removed = 0;
++    size_t i = 0;
++    while (i < size_) {
++      if (pred(i)) {
++        remove_at(i);  // moves the last voxel into i: test i again
++        removed++;
++      } else {
++        i++;
++      }
++    }
++    return removed;
++  }
++
+   /// @brief Dense index of the voxel at `coord`, creating an empty one if needed.
+   /// @return -1 if the pool is full. A new voxel has last_hit = INT64_MIN and default contents;
+   ///         the caller fills it and calls finalize_voxel() (used e.g. to re-bin a map).

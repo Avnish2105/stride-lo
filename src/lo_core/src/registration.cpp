@@ -170,12 +170,22 @@ void Registration::collectStats(const Cloud & cloud, AlignResult & out) const
   out.residual_rms = inliers > 0 ? std::sqrt(sum_pd2 / inliers) : 0.0;
 }
 
+int Registration::countOldInliers(const VoxelMap & fine, std::int64_t stamp) const
+{
+  int n = 0;
+  for (const auto & f : factors_) {
+    if (f.inlier() && fine.infos[fine.voxel_id(f.target_index)].last_hit < stamp) {++n;}
+  }
+  return n;
+}
+
 AlignResult Registration::align(
   const LocalMap & map, const Cloud & cloud, const SE3 & T_seed, double tau, double L,
-  double coarse_gate, int coarse_iters)
+  double coarse_gate, int coarse_iters, std::int64_t min_last_hit, const SE3 * T_start)
 {
+  params_.min_last_hit = min_last_hit;
   AlignResult out;
-  SE3 T = T_seed;
+  SE3 T = T_start ? *T_start : T_seed;
   bool conv = false;
   // Blow-up limits (DESIGN: step > 0.5 m / 10 deg). A wide recovery gate legitimately takes
   // larger coarse steps, so the coarse limit grows with the gate (DECISIONS I13).

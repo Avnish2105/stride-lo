@@ -51,6 +51,8 @@ struct Diagnostics
   double clock_skew{0}, lidar_latency{0}, imu_latency{0}, ptp_offset{0};
   double imu_rate{0};
   std::size_t map_fine{0}, map_coarse{0};
+  std::size_t map_old{0};                  ///< persistent map: voxels past the time-to-live
+  std::uint64_t map_carved{0};             ///< persistent map: free-space misses counted
   double voxel{0}, gate{0};
   Vec3 gyro_bias{Vec3::Zero()};
   bool bias_calibrated{false};
@@ -207,6 +209,7 @@ private:
   SE3 T_align_;                  ///< output odom <- internal LO frame (gravity alignment at INIT)
   std::uint64_t chain_id_{0};
   TimeNs last_stale_check_{0};
+  TimeNs last_old_count_{0};
   bool just_lost_{false};
   bool gyro_available_for_check_{false};
   // long map state
