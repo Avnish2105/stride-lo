@@ -583,7 +583,7 @@ void Pipeline::handleTracking(
       } else {
         guard_failed = true;
       }
-      res_.timings.registration += msSince(tg);
+      res_.timings.extra_solves += msSince(tg);
     }
   }
   map_.touch(cloud_, T, t_ref);
@@ -701,7 +701,7 @@ void Pipeline::handleTracking(
           cov_lidar *= cfg_.cov.fallback_scale;
         }
       }
-      res_.timings.registration += msSince(tr);
+      res_.timings.extra_solves += msSince(tr);
     }
     if (!resolved) {
       if (cover_t > 0.0) {

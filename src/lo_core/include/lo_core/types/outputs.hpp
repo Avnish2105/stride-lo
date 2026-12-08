@@ -50,6 +50,7 @@ struct StageTimings
 {
   double validate{0}, self_filter{0}, downsample{0}, deskew{0}, covariance{0}, seed{0},
     registration{0}, integrity{0}, map{0}, emit{0}, total{0}, long_map{0};
+  double extra_solves{0};   ///< old-map guard + moving-object re-solve (I56, I57)
 };
 
 struct ScanResult
