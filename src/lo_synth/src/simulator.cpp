@@ -118,7 +118,8 @@ Trajectory loopRoute(double hx, double hy, int loops, double speed, double yaw_r
 std::vector<std::string> scenarioNames()
 {
   return {"room", "warehouse", "corridor", "open_field", "stairs", "crowd", "turn180",
-    "imu_dropout", "clock_jump", "ptp_loss", "point_dropout", "lens_blocked", "leg_in_fov"};
+    "imu_dropout", "clock_jump", "ptp_loss", "point_dropout", "lens_blocked", "leg_in_fov",
+    "revisit_station", "departing_train", "walking_train"};
 }
 
 std::vector<std::string> faultSuiteNames()
@@ -208,6 +209,74 @@ Scenario makeScenario(const std::string & name, std::uint64_t seed)
     .moveTo(Vec3(x0 + run * steps + 2.5, 0.0, 0.5 + top), 0.5).turnBy(M_PI, 1.0)
     .moveTo(Vec3(x0 + run * steps + 0.4, 0.0, 0.5 + top), 0.5)
     .moveTo(Vec3(x0 - 0.2, 0.0, 0.5), 0.4).still(1.0);
+    sc.trajectory = t;
+  } else if (name == "revisit_station") {
+    // Long-map scenario (I53): station hall A (x in [-30, 0]) with a 24 m "train" that leaves
+    // at t = 45 s, a door to room B (x in [0, 20]); the robot spends ~50 s in B (A leaves the
+    // 30 s map), then walks back through A past the empty track.
+    Scene & s = sc.scene;
+    const double H = 5.0;
+    auto wall = [&](const Vec3 & c, const Vec3 & u, double hu, double hv) {
+        s.rects.push_back(Rect{c, u, Vec3::UnitZ(), hu, hv, 45.f});
+      };
+    s.rects.push_back(Rect{Vec3(-5.0, 0.0, 0.0), Vec3::UnitX(), Vec3::UnitY(), 25.0, 6.0, 30.f});
+    s.rects.push_back(Rect{Vec3(-5.0, 0.0, H), Vec3::UnitX(), Vec3::UnitY(), 25.0, 6.0, 45.f});
+    wall(Vec3(-5.0, 6.0, H / 2), Vec3::UnitX(), 25.0, H / 2);
+    wall(Vec3(-5.0, -6.0, H / 2), Vec3::UnitX(), 25.0, H / 2);
+    wall(Vec3(-30.0, 0.0, H / 2), Vec3::UnitY(), 6.0, H / 2);
+    wall(Vec3(20.0, 0.0, H / 2), Vec3::UnitY(), 6.0, H / 2);
+    // shared wall x = 0 with a 2 m wide, 2.5 m high door at y in [-1, 1]
+    wall(Vec3(0.0, 3.5, H / 2), Vec3::UnitY(), 2.5, H / 2);
+    wall(Vec3(0.0, -3.5, H / 2), Vec3::UnitY(), 2.5, H / 2);
+    wall(Vec3(0.0, 0.0, 3.75), Vec3::UnitY(), 1.0, 1.25);
+    // furniture off the walked lines (A: y = -1.5 and 0; B: the loop y in [-2.5, 2])
+    std::uniform_real_distribution<double> ua(-27.0, -3.0), ub(3.0, 17.0), uy(-5.4, -3.2);
+    for (int i = 0; i < 10; ++i) {s.addBox(Vec3(ua(rng), uy(rng), 0.6), Vec3(0.6, 0.6, 1.2), 0.4 * i);}
+    for (int i = 0; i < 8; ++i) {s.addBox(Vec3(ub(rng), uy(rng), 0.6), Vec3(0.6, 0.6, 1.2), 0.5 * i);}
+    for (int i = 0; i < 6; ++i) {
+      s.cylinders.push_back(Cylinder{-27.0 + 5.0 * i, -4.0, 0.25, 0.0, H, 55.f});
+      s.cylinders.push_back(Cylinder{4.0 + 3.0 * i, 4.0, 0.2, 0.0, H, 55.f});
+    }
+    s.addBox(Vec3(-15.0, 4.2, 2.0), Vec3(24.0, 3.0, 4.0), 0.0, 60.f);   // the train
+    s.boxes.back().t_from = -1e18;
+    s.boxes.back().t_to = 45.0;
+    Trajectory t(Vec3(-25.0, -1.5, 0.5), 0.0);
+    t.still(3.0).moveTo(Vec3(-3.0, -1.5, 0.5), 1.0).moveTo(Vec3(-1.0, 0.0, 0.5), 0.6)
+    .moveTo(Vec3(3.0, 0.0, 0.5), 0.6).moveTo(Vec3(8.0, -2.5, 0.5), 0.8).turnTo(M_PI / 2, 1.2)
+    .moveTo(Vec3(16.0 - 0.0, -2.5, 0.5), 0.8).turnTo(M_PI / 2, 1.2)
+    .moveTo(Vec3(16.0, 2.0, 0.5), 0.8).turnTo(M_PI, 1.2)
+    .moveTo(Vec3(6.0, 2.0, 0.5), 0.8).turnTo(-M_PI / 2, 1.2)
+    .moveTo(Vec3(6.0, -2.5, 0.5), 0.8).turnTo(0.0, 1.2)
+    .moveTo(Vec3(16.0, -2.5, 0.5), 0.8).turnTo(M_PI, 1.2)
+    .moveTo(Vec3(3.0, 0.0, 0.5), 0.8).moveTo(Vec3(-1.0, 0.0, 0.5), 0.6)
+    .moveTo(Vec3(-25.0, 0.0, 0.5), 1.0).turnTo(0.0, 1.2).moveTo(Vec3(-10.0, 0.0, 0.5), 1.0).still(1.0);
+    sc.trajectory = t;
+  } else if (name == "departing_train" || name == "walking_train") {
+    // Moving-object scenario (step 5, DECISIONS I57): a platform with a train of 12 m cars
+    // (1.2 m gaps: structure along the track) on the +y side; few static features along x on
+    // the -y side. The train departs at t = 8 s (+x, 0 -> 2.5 m/s in 4 s). departing_train:
+    // the robot stands next to it; walking_train: the robot walks along the platform.
+    Scene & s = sc.scene;
+    s.rects.push_back(Rect{Vec3(0.0, 0.0, 0.0), Vec3::UnitX(), Vec3::UnitY(), 80.0, 20.0, 30.f});
+    s.rects.push_back(Rect{Vec3(0.0, -9.0, 3.0), Vec3::UnitX(), Vec3::UnitZ(), 80.0, 3.0, 45.f});
+    for (int i = 0; i < 8; ++i) {
+      s.cylinders.push_back(Cylinder{-35.0 + 10.0 * i, -6.5, 0.3, 0.0, 5.0, 55.f});
+    }
+    std::uniform_real_distribution<double> ux(-30.0, 30.0);
+    for (int i = 0; i < 4; ++i) {s.addBox(Vec3(ux(rng), -7.5, 0.4), Vec3(1.6, 0.5, 0.8), 0.0, 50.f);}
+    for (int k = 0; k < 9; ++k) {
+      s.addBox(Vec3(-50.0 + 13.2 * k, 3.6, 2.1), Vec3(12.0, 3.0, 3.8), 0.0, 60.f);
+      Box & car = s.boxes.back();
+      car.velocity = Vec3(2.5, 0.0, 0.0);
+      car.t_move = 8.0;
+      car.ramp = 4.0;
+    }
+    Trajectory t(Vec3(-6.0, -1.0, 0.5), 0.0);
+    if (name == "departing_train") {
+      t.still(28.0);
+    } else {
+      t.still(3.0).moveTo(Vec3(14.0, -1.0, 0.5), 0.8).still(2.0);
+    }
     sc.trajectory = t;
   } else if (name == "turn180") {
     furnishedRoom(sc.scene, rng, 14.0, 10.0, 3.2, 14, 6, 3.5, 1.0);

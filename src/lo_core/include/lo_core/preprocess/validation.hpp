@@ -118,7 +118,11 @@ struct ScanCheck
   RejectReason reason{RejectReason::NONE};
   int num_valid{0};
   int dropped_scans{0};        ///< scans missing before this one (integer period multiples)
-  TimeNs t_end{0};             ///< time of the latest valid point
+  TimeNs t_end{0};             ///< time of the latest valid point (deskew range)
+  /// Nominal scan end (t0 + scan.period), independent of which points returned: the LiDAR
+  /// stamp for ClockHealth. The last valid point moves with the scene (sky at the end of the
+  /// Mid-360 pattern shifts it by ~18 ms), which read as clock skew (DECISIONS I43).
+  TimeNs t_scan_end{0};
   bool clock_fault{false};     ///< this scan's stamps indicate a clock jump
 };
 

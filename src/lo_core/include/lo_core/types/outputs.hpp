@@ -49,7 +49,8 @@ struct FactorList
 struct StageTimings
 {
   double validate{0}, self_filter{0}, downsample{0}, deskew{0}, covariance{0}, seed{0},
-    registration{0}, integrity{0}, map{0}, emit{0}, total{0};
+    registration{0}, integrity{0}, map{0}, emit{0}, total{0}, long_map{0};
+  double extra_solves{0};   ///< old-map guard + moving-object re-solve (I56, I57)
 };
 
 struct ScanResult
@@ -86,7 +87,30 @@ struct ScanResult
   double seed_dev_rot_deg{0};
   double max_step_trans{0};       ///< largest solver step [m] (debug)
   double max_step_rot_deg{0};
+  double gyro_dev_deg{-1};        ///< |LO vs gyro rotation| of the gyro check [deg] (debug; -1 not run, -2 IMU not covering)
+  double gyro_dt{0};              ///< interval of the gyro check [s] (debug)
+  double graph_dev_m{-1};         ///< |LO step - graph step| [m] (debug; -1 not available)
+  double witness_dev_m{-1};       ///< max over graph + witnesses, translation [m] (debug)
+  double witness_dev_deg{-1};     ///< max over graph + witnesses, rotation [deg] (debug)
+  double old_share{-1};           ///< persistent map: inlier share on old content (-1 n/a)
+  int resolve{0};                 ///< moving-object re-solve: 0 none, 1 accepted, -1 attempted, failed
+  double guard_dev_m{-1};         ///< old-map guard: |T - T_young| translation [m] (-1 n/a)
+  double guard_dev_deg{-1};       ///< ... rotation [deg]
+  double imu_head_ms{0};          ///< newest IMU sample - t_ref [ms] (debug)
+  double scan_end_ms{0};          ///< scan end - t_ref [ms] (debug)
   StageTimings timings;
+  // long map (I53; long_status 0 = off / not eligible)
+  std::uint8_t long_status{0};    ///< lo::LongStatus
+  bool long_inserted{false};      ///< scan was added to the long map (clean)
+  bool long_flushed{false};       ///< watchdog flushed the long map on this scan
+  int long_overlap{0};            ///< long-only correspondences at T_r
+  int long_inliers{0};
+  double long_chi2{0};
+  Vec6 long_delta_raw{Vec6::Zero()};      ///< log(T_r^-1 T_l) [rot, trans]
+  Vec6 long_delta_applied{Vec6::Zero()};
+  int long_failed_submap{-1};
+  double long_conflict_ratio{0};  ///< free-space conflicts of the last carving
+  double long_dynamic_ratio{0};   ///< misses per ray of the last carving
 };
 
 }  // namespace lo

@@ -1,0 +1,27 @@
+# RTK-SLAM dataset (Univ. Stuttgart, handheld Livox Mid-360; benchmarks/rtk_slam/README.md).
+# Loaded after default.yaml with `lo_replay --robot default --config <this file>`.
+# Only sensor/rig facts live here: kappa, lambda_min and every other tuning value stay at the
+# defaults, so the benchmark measures the current algorithm (DECISIONS I41).
+stride_lo:
+  ros__parameters:
+    topics:
+      lidar: /livox/lidar               # livox_ros_driver/CustomMsg: same CDR layout as driver2
+      imu: /livox/imu                   # Mid-360 internal IMU, 200 Hz
+      joints: ""                        # handheld: no legs
+    frames:
+      base: base_center                 # the dataset's evaluation point (calib.yaml base_center)
+      lidar: livox_lidar
+      imu: livox_imu
+    imu:
+      accel_scale: 1.0                  # the bags carry m/s^2 (|a| median 9.81), not g
+    extrinsics:
+      source: params                    # the bags have no /tf_static; values from calib.yaml
+      # LiDAR origin in base_center: IMU->base (-0.073 -0.023 -0.172) and LiDAR->IMU
+      # (-0.011 -0.023 0.044), all axes parallel (Mid-360 manual, CAD).
+      base_lidar: [0.062, 0.0, 0.216, 0.0, 0.0, 0.0, 1.0]
+      lidar_imu: [0.011, 0.023, -0.044, 0.0, 0.0, 0.0, 1.0]
+    self_filter:
+      # Base frame (= LiDAR frame + (0.062, 0, 0.216)). Near returns in the first bag:
+      # handle/hand front-right within 0.5 m, operator behind the sensor at 0.5-1.0 m.
+      body_box: [-0.44, -0.50, -0.08, 0.56, 0.50, 0.52]   # +-0.5 m around the sensor
+      leg_box: [-0.94, -0.60, -1.28, -0.14, 0.60, 0.52]   # the operator (no joints: always on)

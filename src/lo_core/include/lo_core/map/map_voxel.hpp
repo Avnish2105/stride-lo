@@ -4,6 +4,7 @@
 // contributions it is frozen (like KISS-ICP's 20 points per voxel).
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 #include <small_gicp/ann/knn_result.hpp>
@@ -25,6 +26,11 @@ struct MapVoxel
   Mat3 sum_cov{Mat3::Zero()};
   Eigen::Vector3f sum_normal{Eigen::Vector3f::Zero()};
   std::uint32_t count{0};
+  // Persistent map bookkeeping (map.persistent, DECISIONS I56); unused otherwise.
+  std::int64_t first_obs{0};   ///< stamp of the first observing scan (valid if obs > 0)
+  std::int64_t last_obs{0};    ///< stamp of the last observing scan
+  std::uint16_t obs{0};        ///< scans that observed it (saturating)
+  std::uint16_t misses{0};     ///< free-space rays that passed through it (saturating)
 
   /// Called by FixedIncrementalVoxelMap::insert (pt = T * point i).
   void add(const Setting & s, const Vec4 & pt, const Cloud & cloud, std::size_t i,
@@ -45,6 +51,12 @@ struct MapVoxel
     sum_cov += o.sum_cov;
     sum_normal += o.sum_normal;
     count += o.count;
+    if (o.obs > 0) {
+      first_obs = obs > 0 ? std::min(first_obs, o.first_obs) : o.first_obs;
+      last_obs = obs > 0 ? std::max(last_obs, o.last_obs) : o.last_obs;
+    }
+    obs = static_cast<std::uint16_t>(std::min<std::uint32_t>(0xFFFFu, std::uint32_t{obs} + o.obs));
+    misses = static_cast<std::uint16_t>(std::min<std::uint32_t>(0xFFFFu, std::uint32_t{misses} + o.misses));
     const auto cap = static_cast<std::uint32_t>(max_points);
     if (count > cap && count > 0) {
       const double s = static_cast<double>(cap) / static_cast<double>(count);

@@ -72,3 +72,20 @@ TEST(ClockHealth, SkewAgainstBaselineAndStableTime)
   EXPECT_FALSE(p.stable(fromSec(2.0)));
   EXPECT_TRUE(p.stable(fromSec(3.1)));
 }
+
+// The clock stamp must not depend on which points returned: outdoors the tail of the Mid-360
+// pattern sees sky (no returns), which moved the last valid point ~18 ms earlier and read as
+// clock skew (DECISIONS I43). t_end (deskew range) follows the valid points; t_scan_end does not.
+TEST(ScanValidator, ScanEndStampIgnoresEmptyTail)
+{
+  Config cfg;
+  ScanValidator v(cfg);
+  auto full = points(5000);
+  auto sky = points(5000);
+  for (size_t i = 4000; i < sky.size(); ++i) {sky[i].x = sky[i].y = sky[i].z = 0.f;}  // no return
+  const ScanCheck a = v.check(scan(fromSec(1.0), full));
+  const ScanCheck b = v.check(scan(fromSec(1.1), sky));
+  EXPECT_EQ(a.t_scan_end - fromSec(1.0), fromSec(cfg.scan.period));
+  EXPECT_EQ(b.t_scan_end - fromSec(1.1), fromSec(cfg.scan.period));
+  EXPECT_LT(b.t_end - fromSec(1.1), a.t_end - fromSec(1.0) - fromSec(0.015));  // valid end moved
+}

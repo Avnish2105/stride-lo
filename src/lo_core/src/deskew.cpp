@@ -9,6 +9,7 @@ namespace lo {
 Deskewer::Deskewer(const Config & cfg, const Extrinsics & ext)
 : enabled_(cfg.deskew.enabled),
   R_li_(ext.T_lidar_imu.so3()),
+  extrap_(cfg.emit.request_tolerance),
   segs_(1024),
   c_(ext.T_base_lidar.so3().inverse() * ext.T_base_lidar.translation())
 {
@@ -76,8 +77,13 @@ SO3 Deskewer::rotationAt(double dt) const
     const std::size_t mid = (lo + hi) / 2;
     if (segs_[mid].t0 <= dt) {lo = mid + 1;} else {hi = mid;}
   }
-  const Segment & s = segs_[lo > 0 ? lo - 1 : 0];
-  const double tau = std::clamp(dt - s.t0, 0.0, s.dt);
+  const std::size_t idx = lo > 0 ? lo - 1 : 0;
+  const Segment & s = segs_[idx];
+  // the end segments extrapolate a little: a request up to the tolerance outside the scan is
+  // answered from it (DECISIONS I48); holding the rotation there was off by w * tolerance
+  const double tau_lo = idx == 0 ? -extrap_ : 0.0;
+  const double tau_hi = idx + 1 == num_segs_ ? s.dt + extrap_ : s.dt;
+  const double tau = std::clamp(dt - s.t0, tau_lo, tau_hi);
   const SO3 R = s.R0 * SO3::exp(s.w0 * tau + 0.5 * s.alpha * tau * tau);
   return R_ref_inv_ * R;
 }

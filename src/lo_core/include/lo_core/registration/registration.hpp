@@ -8,12 +8,16 @@
 //  Converged when |d_rot| < rot_eps and |d_trans| < trans_eps.
 #pragma once
 
+#include <cstdint>
+#include <limits>
+
 #include <vector>
 
 #include "lo_core/config/config.hpp"
 #include "lo_core/integrity/degeneracy.hpp"
 #include "lo_core/map/local_map.hpp"
 #include "lo_core/registration/gicp_factor.hpp"
+#include "lo_core/registration/two_tier.hpp"
 
 namespace lo {
 
@@ -36,6 +40,25 @@ struct AlignResult
   double max_step_trans{0.0};
   double max_step_rot{0.0};
   DegeneracyInfo degeneracy;     ///< of the final fine Hessian
+};
+
+/// Result of the two-tier (recent + long map) registration started at the recent-only pose.
+struct LongAlignResult
+{
+  bool attempted{false};         ///< false: too little long-map overlap at T_r
+  SE3 T;
+  bool converged{false};
+  bool numerical_ok{true};
+  bool blowup{false};
+  int iterations{0};
+  int num_points{0};             ///< subsampled source points
+  int num_inliers{0};            ///< recent + long correspondences
+  int long_inliers{0};           ///< long-map correspondences (final)
+  int long_overlap{0};           ///< long-map correspondences at T_r (overlap check)
+  Mat6 H{Mat6::Zero()};
+  Mat6 Hp{Mat6::Zero()};
+  double sum_weighted_maha{0.0};
+  DegeneracyInfo degeneracy;
 };
 
 /// KISS-ICP style adaptive correspondence threshold: tau = sigma_factor * sigma_dev, sigma_dev
@@ -66,9 +89,25 @@ public:
   /// gate.max / gicp.coarse_iters, RECOVERING uses the wider recovery values.
   AlignResult align(
     const LocalMap & map, const Cloud & cloud, const SE3 & T_seed, double tau, double L,
-    double coarse_gate, int coarse_iters);
+    double coarse_gate, int coarse_iters,
+    std::int64_t min_last_hit = std::numeric_limits<std::int64_t>::min(),
+    const SE3 * T_start = nullptr);   ///< start here (default T_seed); degenerate axes still = seed
+  /// Inliers of the last fine stage whose voxel was last hit before `stamp` (old content).
+  int countOldInliers(const VoxelMap & fine, std::int64_t stamp) const;
+
+  /// Gauss-Newton against recent fine + long map from T_r (no coarse stage), on at most
+  /// limits.long_map_reg_points points. Stops before iterating if fewer than min_long long-map
+  /// correspondences (or min_long_ratio of the points) exist at T_r.
+  LongAlignResult alignLong(
+    const LocalMap & recent, const LongMap & longmap, const Cloud & cloud, const SE3 & T_r,
+    double tau, double L, const Vec3 & position);
+  const std::vector<LongGicpFactor> & longFactors() const {return long_factors_;}
+  const StridedCloud & longSource() const {return long_src_;}
+  /// Target of the last alignLong (for the readmission evaluation pass).
+  const TwoTierTarget & longTarget() const {return long_target_;}
 
 private:
+  Mat6 planeHessianLong(std::size_t n, int & inliers) const;
   /// Gauss-Newton on one map level. Returns iterations used.
   int optimize(
     const VoxelMap & map, const Cloud & cloud, SE3 & T, double gate, int max_iters,
@@ -82,6 +121,11 @@ private:
   std::vector<GicpFactor> factors_;
   FactorParams params_;
   small_gicp::ParallelReductionOMP reduction_;
+  // long map (sized only when enabled)
+  std::vector<LongGicpFactor> long_factors_;
+  FactorParams long_params_;
+  StridedCloud long_src_;
+  TwoTierTarget long_target_;
 };
 
 }  // namespace lo

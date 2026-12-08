@@ -45,6 +45,8 @@ struct FrameRecord
   FactorOut attrs;
   std::uint64_t rejects_before{0};       ///< cumulative rejected scans before this one
   std::uint64_t recoveries{0};           ///< cumulative recoveries up to and including this one
+  double corr_rot{0.0};                  ///< cumulative long-map correction up to this scan [rad]
+  double corr_trans{0.0};                ///< ... [m] (0 when the long map is off, I53)
   bool answered{false};                  ///< a request was served from this scan (I12)
 
   /// Store the motion model the scan was deskewed with; `rotation(dt)` = LiDAR rotation at
@@ -125,6 +127,7 @@ private:
     std::uint8_t health{health::OK};
     std::uint64_t rejects_before{0};
     std::uint64_t recoveries{0};
+    double corr_rot{0.0}, corr_trans{0.0};
   };
 
   bool emitFrame(const FrameRecord & rec, TimeNs t, bool requested, FactorList & out);
@@ -132,6 +135,10 @@ private:
   void rememberFrame(const Cloud & cloud, const SE3 & T_odom_lidar, double voxel);
 
   bool request_mode_;
+  double gap_trans_per_s_;           ///< cov.gap_trans_per_s [m/s]
+  double gap_rot_per_s_;                 ///< cov.gap_rot_deg_per_s [rad/s]
+  double long_cov_scale_;                ///< long map: Σ += scale * correction^2 (0 = off)
+  double lever_;                         ///< |t_base_lidar| (rotation correction -> base shift)
   double overlap_threshold_;
   double coarse_ratio_;
   TimeNs tolerance_;

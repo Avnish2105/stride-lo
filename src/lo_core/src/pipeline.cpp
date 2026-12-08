@@ -32,6 +32,8 @@ Pipeline::Pipeline(
   imu_(cfg),
   joints_(static_cast<std::size_t>(cfg.limits.joint_buffer)),
   graph_(cfg),
+  witnesses_(static_cast<std::size_t>(cfg.witness.count),
+    GraphOdomBuffer(static_cast<std::size_t>(cfg.limits.witness_buffer), cfg.witness.timeout)),
   self_(cfg, ext, std::move(kinematics)),
   pre_(cfg),
   cloud_(static_cast<std::size_t>(cfg.limits.max_registration_points)),
@@ -44,6 +46,8 @@ Pipeline::Pipeline(
   bias_(cfg),
   sm_(cfg),
   emitter_(cfg, static_cast<std::size_t>(cfg.limits.max_registration_points), ext.T_base_lidar),
+  long_map_(cfg),
+  long_gate_(cfg),
   scan_offset_(fromSec(cfg.scan.time_offset)),
   imu_offset_(fromSec(cfg.imu.time_offset)),
   residuals_(static_cast<std::size_t>(cfg.integrity.residual_window)),
@@ -74,6 +78,15 @@ void Pipeline::addJoints(const JointSample & s)
 void Pipeline::addGraphOdom(const GraphOdomSample & s)
 {
   if (!graph_.push(s)) {++diag_.graph_rejected;}
+}
+
+void Pipeline::addWitness(int source, const GraphOdomSample & s)
+{
+  if (source < 0 || source >= static_cast<int>(witnesses_.size()) ||
+    !witnesses_[static_cast<std::size_t>(source)].push(s))
+  {
+    ++diag_.graph_rejected;
+  }
 }
 
 void Pipeline::addNodeRequest(TimeNs t) {emitter_.addRequest(t);}
@@ -117,7 +130,7 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   // ---- S0: validation and time
   auto t0 = WallClock::now();
   const ScanCheck chk = validator_.check(scan);
-  if (chk.t_end > 0) {clock_.noteLidar(chk.t_end, arrival);}
+  if (chk.t_scan_end > 0) {clock_.noteLidar(chk.t_scan_end, arrival);}
   if (chk.clock_fault) {clock_.reportFault(scan.t0);}
   const bool clock_ok = clock_.evaluate(scan.t0);
   diag_.dropped_scans += static_cast<std::uint64_t>(chk.dropped_scans);
@@ -155,9 +168,16 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   TimeNs t_ref = t_e;
   if (emitter_.requestMode()) {
     TimeNs tr = 0;
-    if (emitter_.firstRequestIn(t_s, t_e, tr)) {t_ref = tr;}
+    // A request up to the tolerance outside the scan is answered from it, but the scan is
+    // registered at a time inside its span: past the scan end the IMU need not cover t_ref yet,
+    // and deskew fell back to constant velocity and the gyro check was skipped, both silently
+    // (GrandTour: 10 of 15 rotation false accepts, up to 3.9 deg; DECISIONS I48). The emitter
+    // moves the pose to the request time with the scan's motion model.
+    if (emitter_.firstRequestIn(t_s, t_e, tr)) {t_ref = std::clamp(tr, t_s, t_e);}
   }
   res_.t_ref = t_ref;
+  res_.scan_end_ms = toSec(t_e - t_ref) * 1e3;
+  res_.imu_head_ms = imu_.empty() ? 0.0 : toSec(imu_.ring().back().te - t_ref) * 1e3;
 
   // ---- S1 + S2: self-filter, range gate, adaptive voxel, downsampling
   t0 = WallClock::now();
@@ -201,7 +221,10 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   v_deskew_ = seed.v_deskew;
   const DeskewMode mode = deskew_.prepare(imu_, use_imu_deskew, t_s, t_e, t_ref, bias_.bias(),
     seed.v_deskew, w_fallback);
-  if (mode == DeskewMode::FALLBACK) {++diag_.deskew_fallbacks;}
+  if (mode == DeskewMode::FALLBACK) {
+    ++diag_.deskew_fallbacks;
+    scan_flags |= flags::DESKEW_FALLBACK;   // never silently: the Σ terms key on the flag (I48)
+  }
   deskew_.apply(cloud_, cfg_.threads.num_threads);
   res_.timings.deskew = msSince(t0);
 
@@ -232,7 +255,10 @@ void Pipeline::reject(RejectReason reason, bool)
   const TimeNs t = res_.t_ref;
   if (before == HealthState::TRACKING || before == HealthState::DEGRADED) {
     sm_.onVerdict(Verdict::REJECT, t);
-    if (sm_.state() == HealthState::LOST) {just_lost_ = true;}
+    if (sm_.state() == HealthState::LOST) {
+      just_lost_ = true;
+      if (long_map_.enabled()) {flushLongMap(false, t);}
+    }
   } else if (before == HealthState::LOST) {
     sm_.onScanWhileLost(t);
   }
@@ -270,6 +296,10 @@ void Pipeline::startChain(TimeNs t_ref)
 {
   chain_id_ = static_cast<std::uint64_t>(t_ref);
   emitter_.startChain(chain_id_);
+  if (long_map_.enabled()) {
+    flushLongMap(false, t_ref);
+    has_pp_ = false;
+  }
 }
 
 void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_range,
@@ -436,9 +466,14 @@ Pipeline::Verdicts Pipeline::evaluate(
     const double dt = std::max(toSec(t_ref - t_prev_), 1e-3);
     if (gyro_gate) {
       SO3 dR_imu;
-      if (imu_.relativeRotation(t_prev_, t_ref, bias_.bias(), dR_imu)) {
+      res_.gyro_dt = toSec(t_ref - t_prev_);
+      res_.gyro_dev_deg = -2.0;
+      if (!imu_.relativeRotation(t_prev_, t_ref, bias_.bias(), dR_imu)) {
+        out.flags |= flags::GYRO_GATE_DISABLED;   // not evaluable: say so, do not pass silently (I48)
+      } else {
         const SO3 R_li = ext_.T_lidar_imu.so3();
         const SO3 dR_gyro = R_li * dR_imu * R_li.inverse();
+        res_.gyro_dev_deg = angleOf(d.so3().inverse() * dR_gyro) * kRadToDeg;
         if (angleOf(d.so3().inverse() * dR_gyro) > cfg_.integrity.gyro_rot_max_deg * kDegToRad) {
           return fail(RejectReason::GYRO_MISMATCH);
         }
@@ -519,7 +554,38 @@ void Pipeline::handleTracking(
       startChain(t_ref);
     }
   }
-  const SE3 T = a.T;
+  SE3 T = a.T;
+
+  // Old-map guard (persistent map, DECISIONS I56). Before touch(): "old" = not matched or
+  // inserted for map.ttl, i.e. content today's map would no longer hold. When a scan leans on
+  // it, solve again on young content only; the factor keeps T (anchoring to the old map is
+  // the point) and Σ covers the gap. Young-only solve failed: fixed floor.
+  bool old_used = false, guard_failed = false;
+  double guard_t = 0.0, guard_r = 0.0;
+  if (map_.persistent() && cfg_.map.guard_old_share > 0.0 && a.converged && a.num_inliers > 0) {
+    const TimeNs young_from = t_ref - fromSec(cfg_.map.ttl);
+    const int old_n = reg_.countOldInliers(map_.fine(), young_from);
+    res_.old_share = static_cast<double>(old_n) / a.num_inliers;
+    if (res_.old_share > cfg_.map.guard_old_share) {
+      old_used = true;
+      const auto tg = WallClock::now();
+      // fine stage only, from T: converges in a few iterations; directions the young content
+      // cannot see are reset to the seed as in the main solve (I5), so the gap stays honest
+      const AlignResult y = reg_.align(map_, cloud_, seed.T_seed, tau, median_range,
+        coarse_gate, 0, young_from, &T);
+      const double y_ratio = y.num_points ? static_cast<double>(y.num_inliers) / y.num_points : 0.0;
+      if (y.converged && y.numerical_ok && !y.blowup && y_ratio >= cfg_.integrity.inlier_min) {
+        const SE3 gap = y.T.inverse() * T;
+        guard_t = gap.translation().norm();
+        guard_r = angleOf(gap);
+        res_.guard_dev_m = guard_t;
+        res_.guard_dev_deg = guard_r * kRadToDeg;
+      } else {
+        guard_failed = true;
+      }
+      res_.timings.extra_solves += msSince(tg);
+    }
+  }
   map_.touch(cloud_, T, t_ref);
 
   // covariance (docs/DESIGN.md "Covariance model", DECISIONS I4)
@@ -538,14 +604,146 @@ void Pipeline::handleTracking(
     const double s = cfg_.cov.fallback_rot_sigma;
     cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
   }
+  // Condition-dependent inflation (DECISIONS I46; defaults leave Σ unchanged).
+  // LO-velocity translation seed although graph odometry is available: the fallback loop.
+  if ((v.flags & flags::SEED_NO_GRAPH) && !graph_.empty()) {
+    cov_lidar *= cfg_.cov.seed_fallback_scale;
+  }
+  // Rotation during the scan: from LO's own registered step (not the gyro, hard rule 1),
+  // as the angle per scan period.
+  if (has_prev_ && (cfg_.cov.rate_rot > 0.0 || cfg_.cov.rate_trans > 0.0)) {
+    const double dt = std::max(toSec(t_ref - t_prev_), cfg_.scan.period);
+    const double theta = angleOf(T_prev_.inverse() * T) * cfg_.scan.period / dt;
+    const double sr = cfg_.cov.rate_rot * theta;
+    const double st = cfg_.cov.rate_trans * theta;
+    cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+    cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+  }
+  // Translation consistency with graph odometry over the same interval, also while the graph
+  // seed is gated (the gate trusts LO when the two disagree). One of them is wrong and STRIDE
+  // cannot tell which: cover the difference (DECISIONS I49; GrandTour: single scans 50-250 mm
+  // off while GT and the robot estimator agreed). Translation only, only ever inflates.
+  // Generalised to rotation and to optional witness sources (DECISIONS I55): the largest
+  // difference over all sources above its floor is covered.
+  bool graph_inflated = false;
+  bool resolved = false;
+  if (has_prev_) {
+    const SE3 d_lo = T_prev_.inverse() * T;
+    double cover_t = 0.0, cover_r = 0.0;
+    const double rot_min = cfg_.cov.graph_check_rot_min_deg * kDegToRad;
+    // the source that disagrees most (relative to the floors): the re-solve starts at its pose
+    double best_score = 0.0;
+    SE3 d_best;
+    bool best_rot = false, best_trans = false;
+    auto compare = [&](const GraphOdomBuffer & buf, bool use_rot, bool use_trans, bool is_graph) {
+        SE3 Ga, Gb;
+        if (buf.empty() || !buf.poseAt(t_prev_, Ga) || !buf.poseAt(t_ref, Gb)) {return;}
+        const SE3 d_w = T_lidar_base_ * (Ga.inverse() * Gb) * T_lidar_base_.inverse();
+        const double et = (d_lo.translation() - d_w.translation()).norm();
+        const double er = angleOf(d_lo.so3().inverse() * d_w.so3());
+        if (is_graph) {res_.graph_dev_m = et;}
+        if (use_trans) {res_.witness_dev_m = std::max(res_.witness_dev_m, et);}
+        if (use_rot) {res_.witness_dev_deg = std::max(res_.witness_dev_deg, er * kRadToDeg);}
+        if (use_trans && cfg_.cov.graph_check_min > 0.0 && et > cfg_.cov.graph_check_min) {
+          cover_t = std::max(cover_t, et);
+        }
+        if (use_rot && rot_min > 0.0 && er > rot_min) {cover_r = std::max(cover_r, er);}
+        const double score = std::max(
+          use_trans && cfg_.cov.graph_check_min > 0.0 ? et / cfg_.cov.graph_check_min : 0.0,
+          use_rot && rot_min > 0.0 ? er / rot_min : 0.0);
+        if (score > 1.0 && score > best_score) {
+          best_score = score;
+          d_best = d_w;
+          best_rot = use_rot && rot_min > 0.0;
+          best_trans = use_trans && cfg_.cov.graph_check_min > 0.0;
+        }
+      };
+    compare(graph_, true, true, true);
+    for (std::size_t i = 0; i < witnesses_.size(); ++i) {
+      compare(witnesses_[i], cfg_.witness.use_rot[i] != 0.0, cfg_.witness.use_trans[i] != 0.0, false);
+    }
+    // Moving-object re-solve (I57, opt-in). The witness only picks the start and, through the
+    // tight gate, which points take part; the value is LiDAR's (hard rule 1, user decision).
+    // a witness step faster than the robot can move is broken, not evidence of a moving object
+    const double dt_w = std::max(toSec(t_ref - t_prev_), 1e-3);
+    const bool plausible = d_best.translation().norm() / dt_w <= cfg_.integrity.v_max &&
+      angleOf(d_best) / dt_w <= cfg_.integrity.w_max;
+    if (cfg_.witness.resolve && best_score > 1.0 && plausible) {
+      const auto tr = WallClock::now();
+      const SE3 T_w = T_prev_ * d_best;
+      const AlignResult r = reg_.align(map_, cloud_, T_w, cfg_.witness.resolve_gate, median_range,
+        coarse_gate, 0, std::numeric_limits<std::int64_t>::min(), &T_w);
+      // At most resolve_max_degenerate unobservable directions: along one, the value is the
+      // start (as I5 keeps the seed there) and Σ is wide (degeneracy.sigma_*); floor + ceiling
+      // alone match anywhere horizontally (2-3 directions) and are refused.
+      bool ok = r.converged && r.numerical_ok && !r.blowup && r.num_points > 0 &&
+        r.degeneracy.valid && r.degeneracy.num_degenerate <= cfg_.witness.resolve_max_degenerate &&
+        static_cast<double>(r.num_inliers) / r.num_points >= cfg_.witness.resolve_min_inliers &&
+        (residuals_.size() == 0 || residuals_.median() <= 0.0 ||
+        r.residual_rms <= cfg_.integrity.residual_ratio_max * residuals_.median());
+      if (ok) {
+        const SE3 d_r = T_prev_.inverse() * r.T;
+        if (best_trans) {
+          ok = (d_r.translation() - d_best.translation()).norm() <= cfg_.cov.graph_check_min;
+        }
+        if (ok && best_rot) {ok = angleOf(d_r.so3().inverse() * d_best.so3()) <= rot_min;}
+      }
+      res_.resolve = ok ? 1 : -1;
+      if (ok) {
+        resolved = true;
+        T = r.T;
+        const double dof_r = std::max(1, r.num_inliers - 6);
+        cov_lidar = registrationCovariance(r.H, r.degeneracy, r.sum_weighted_maha / dof_r, cfg_) *
+          cfg_.witness.resolve_sigma_scale;
+        if (v.flags & (flags::DESKEW_FALLBACK | flags::SENSOR_BLOCKED | flags::IMU_MISSING |
+          flags::GYRO_GATE_DISABLED))
+        {
+          cov_lidar *= cfg_.cov.fallback_scale;
+        }
+      }
+      res_.timings.extra_solves += msSince(tr);
+    }
+    if (!resolved) {
+      if (cover_t > 0.0) {
+        const double st = cfg_.cov.graph_check_scale * cover_t;
+        cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+      }
+      if (cover_r > 0.0) {
+        const double sr = cfg_.cov.graph_check_scale * cover_r;
+        cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+      }
+    }
+    graph_inflated = cover_t > 0.0 || cover_r > 0.0;
+  }
+  if (old_used) {
+    const double st = guard_failed ? cfg_.map.guard_fail_trans : cfg_.map.guard_scale * guard_t;
+    const double sr = guard_failed ? cfg_.map.guard_fail_rot_deg * kDegToRad :
+      cfg_.map.guard_scale * guard_r;
+    cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+    cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+  }
+
+  // Long map (I53, opt-in): may move T by a checked, rate-limited correction. Only a clean
+  // ACCEPT is eligible; every failed check leaves T_r and Σ_r (the emitter covers corrections).
+  bool long_clean = false;
+  if (long_map_.enabled()) {
+    t0 = WallClock::now();
+    const bool eligible = v.verdict == Verdict::ACCEPT && !recovering && !graph_inflated &&
+      !(v.flags & (flags::DESKEW_FALLBACK | flags::SENSOR_BLOCKED | flags::IMU_MISSING |
+      flags::GYRO_GATE_DISABLED)) && !((v.flags & flags::SEED_NO_GRAPH) && !graph_.empty());
+    if (eligible) {T = longMapStep(T, cov_lidar, a, t_ref, tau, median_range, long_clean);}
+    res_.timings.long_map = msSince(t0);
+  }
 
   // S8
   t0 = WallClock::now();
   // A constant-velocity deskew (IMU gap / lost) may leave rotational smear: such a scan may
   // emit an inflated factor but must not shape the map that later scans are measured against.
-  if (!(v.flags & (flags::DESKEW_FALLBACK | flags::IMU_MISSING))) {
+  // a re-solved scan contains a moving object: it must not shape the map (I57)
+  if (!resolved && !(v.flags & (flags::DESKEW_FALLBACK | flags::IMU_MISSING))) {
     maybeInsert(T, t_ref, v.verdict, a.degeneracy.num_degenerate);
   }
+  if (long_clean) {longMapInsert(T, t_ref);}
   res_.timings.map = msSince(t0);
 
   // S9: this scan becomes a potential graph frame. Request answers (also for requests that
@@ -558,7 +756,9 @@ void Pipeline::handleTracking(
   f.num_degenerate = degenerateDirections(a.degeneracy, f.degenerate_directions);   // LiDAR frame
   f.inlier_ratio = static_cast<float>(res_.inlier_ratio);
   f.residual_rms = static_cast<float>(a.residual_rms);
-  f.flags = v.flags;
+  f.flags = v.flags | (old_used ? flags::OLD_MAP_USED : 0u) |
+    (resolved ? flags::MOVING_OBJECT_REMOVED : 0u);
+  res_.flags = f.flags;
   if (!emitter_.requestMode() &&
     (!emitter_.hasAnchor() || emitter_.overlap(cloud_, T) < cfg_.emit.overlap_new_kf))
   {
@@ -567,9 +767,17 @@ void Pipeline::handleTracking(
   res_.timings.emit = msSince(t0);
 
   // bookkeeping
-  updateMotionModels(T, t_ref, seed);
+  updateMotionModels(T, t_ref, seed, a.degeneracy);
   residuals_.push(a.residual_rms);
   updateBias(T, t_ref, imu_usable);
+  if (long_map_.enabled()) {
+    if (has_prev_) {
+      path_len_ += (T_prev_.inverse() * T).translation().norm();
+      T_pp_ = T_prev_;
+      t_pp_ = t_prev_;
+      has_pp_ = true;
+    }
+  }
   T_prev_ = T;
   t_prev_ = t_ref;
   has_prev_ = true;
@@ -585,7 +793,8 @@ void Pipeline::handleTracking(
   sm_.onVerdict(v.verdict, t_ref);
 }
 
-void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult & seed)
+void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult & seed,
+  const DegeneracyInfo & deg)
 {
   if (!has_prev_) {return;}
   const SE3 d = T_prev_.inverse() * T;
@@ -603,6 +812,20 @@ void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult 
     gate_anchor_t_ = t_prev_;
     gate_anchor_T_ = T_prev_;
     has_gate_anchor_ = true;
+    gate_unobs_.setZero();
+  }
+  if (cfg_.seed.graph_gate_observable && deg.num_degenerate > 0) {
+    // degenerate directions with a translation share, in the window's anchor LiDAR frame
+    std::array<Vec6, 3> dirs;
+    const int n = degenerateDirections(deg, dirs);
+    const Mat3 R_ak = (gate_anchor_T_.so3().inverse() * T.so3()).matrix();
+    for (int i = 0; i < n; ++i) {
+      const Vec3 dt = dirs[static_cast<std::size_t>(i)].tail<3>();
+      if (dt.norm() > 0.5) {
+        const Vec3 u = R_ak * dt.normalized();
+        gate_unobs_ += u * u.transpose();
+      }
+    }
   }
   const double gdt = toSec(t_ref - gate_anchor_t_);
   if (gdt >= kGateBaseline) {
@@ -610,8 +833,20 @@ void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult 
     lo_vel_.g0 = gate_anchor_t_;
     lo_vel_.g1 = t_ref;
     lo_vel_.g_disp = (gate_anchor_T_.inverse() * T).translation();
+    lo_vel_.g_proj.setIdentity();
+    if (cfg_.seed.graph_gate_observable && gate_unobs_.trace() > 0.0) {
+      // drop every direction that was degenerate in any scan of the window
+      const Eigen::SelfAdjointEigenSolver<Mat3> es(gate_unobs_);
+      for (int k = 0; k < 3; ++k) {
+        if (es.eigenvalues()(k) > 0.5) {
+          const Vec3 e = es.eigenvectors().col(k);
+          lo_vel_.g_proj -= e * e.transpose();
+        }
+      }
+    }
     gate_anchor_t_ = t_ref;
     gate_anchor_T_ = T;
+    gate_unobs_.setZero();
   }
   const double dt = toSec(t_ref - vel_anchor_t_);
   if (dt < kVelBaseline) {return;}
@@ -652,6 +887,8 @@ void Pipeline::maybeInsert(const SE3 & T, TimeNs t_ref, Verdict v, int num_degen
     if (d.translation().norm() < cfg_.map.insert_dist &&
       angleOf(d) < cfg_.map.insert_rot_deg * kDegToRad)
     {
+      // persistent map (I56): every clean scan counts towards confirming the voxels it sees
+      map_.observe(cloud_, T, t_ref);
       return;
     }
   }
@@ -660,10 +897,106 @@ void Pipeline::maybeInsert(const SE3 & T, TimeNs t_ref, Verdict v, int num_degen
     last_stale_check_ = t_ref;
   }
   if (map_.needsRebin(res_.voxel_size)) {map_.rebin(res_.voxel_size);}
+  diag_.map_carved += map_.carve(cloud_, T);
   diag_.map_points_dropped += map_.insert(cloud_, T, t_ref);
+  map_.observe(cloud_, T, t_ref);   // after the insert: the creating scan counts too
   T_last_insert_ = T;
   has_insert_ = true;
   res_.map_updated = true;
+}
+
+SE3 Pipeline::longMapStep(const SE3 & T_r, const Mat6 & cov_r, const AlignResult & a,
+  TimeNs t_ref, double tau, double L, bool & clean)
+{
+  clean = false;
+  long_map_.tickBlacklists();
+  const double step = has_prev_ ? (T_prev_.inverse() * T_r).translation().norm() : 0.0;
+  long_map_.prepareQuery(path_len_ + step);
+  const bool carve_recent = t_ref - last_carve_t_ <= kNsPerSec;
+  res_.long_conflict_ratio = carve_recent && last_carve_.rays > 0 ?
+    static_cast<double>(last_carve_.conflict_rays) / last_carve_.rays : 0.0;
+  res_.long_dynamic_ratio = carve_recent && last_carve_.rays > 0 ?
+    static_cast<double>(last_carve_.misses) / last_carve_.rays : 0.0;
+  LongStatus st;
+  SE3 T = T_r;
+  if (long_gate_.inCooldown(t_ref)) {
+    res_.long_status = static_cast<std::uint8_t>(LongStatus::COOLDOWN);
+    return T;   // not clean: nothing is rebuilt until the cooldown ends
+  }
+  if (long_map_.promotedCount() == 0) {
+    st = LongStatus::EMPTY;
+  } else if (carve_recent && long_gate_.suspended(last_carve_)) {
+    res_.long_status = static_cast<std::uint8_t>(LongStatus::SUSPENDED);
+    return T;   // dynamic scene: neither use nor feed the long map
+  } else {
+    const LongAlignResult l = reg_.alignLong(map_, long_map_, cloud_, T_r, tau, L,
+      T_r.translation());
+    res_.long_overlap = l.long_overlap;
+    res_.long_inliers = l.long_inliers;
+    if (!l.attempted) {
+      st = LongStatus::NO_OVERLAP;
+    } else {
+      SE3 T_pred;
+      bool has_pred = false;
+      if (has_prev_ && has_pp_ && t_prev_ > t_pp_) {
+        const double r = toSec(t_ref - t_prev_) / toSec(t_prev_ - t_pp_);
+        if (r > 0.0 && r <= 3.0) {
+          T_pred = T_prev_ * expRT(r * logRT(T_pp_.inverse() * T_prev_));
+          has_pred = true;
+        }
+      }
+      const LongDecision d = long_gate_.decide(l, reg_, long_map_, T_r, cov_r, a.degeneracy, tau,
+        has_pred, T_pred);
+      st = d.status;
+      res_.long_chi2 = d.chi2;
+      res_.long_delta_raw = d.delta_raw;
+      res_.long_delta_applied = d.delta_applied;
+      res_.long_failed_submap = d.failed_submap;
+      if (st == LongStatus::USED) {
+        T = T_r * expRT(d.delta_applied);
+        corr_rot_cum_ += d.delta_applied.head<3>().norm();
+        corr_trans_cum_ += d.delta_applied.tail<3>().norm();
+      }
+      long_gate_.evaluateProbation(reg_, long_map_, T, tau);
+      if (long_gate_.watchdog(d, T_r.so3())) {
+        flushLongMap(true, t_ref);
+        res_.long_flushed = true;
+        res_.long_status = static_cast<std::uint8_t>(st);
+        return T_r;   // never keep a correction from a map that is being flushed
+      }
+    }
+  }
+  res_.long_status = static_cast<std::uint8_t>(st);
+  clean = st == LongStatus::EMPTY || st == LongStatus::NO_OVERLAP || st == LongStatus::USED;
+  return T;
+}
+
+void Pipeline::longMapInsert(const SE3 & T, TimeNs t_ref)
+{
+  long_map_.updateSubmap(t_ref, T, path_len_ + (has_prev_ ?
+    (T_prev_.inverse() * T).translation().norm() : 0.0));
+  last_carve_ = long_map_.carve(cloud_, T);
+  last_carve_t_ = t_ref;
+  long_map_.insert(cloud_, T, t_ref);
+  if (t_ref - last_long_maintain_ >= kNsPerSec) {
+    long_map_.maintain(t_ref);
+    last_long_maintain_ = t_ref;
+  }
+  res_.long_inserted = true;
+  ++diag_.long_inserted;
+}
+
+void Pipeline::flushLongMap(bool watchdog, TimeNs t)
+{
+  long_map_.flush();
+  if (watchdog) {
+    long_gate_.noteFlush(t);
+    ++diag_.long_flushes;
+  } else {
+    long_gate_.reset();
+    ++diag_.long_resets;
+  }
+  last_carve_ = CarveStats{};
 }
 
 void Pipeline::updatePercentiles()
@@ -694,6 +1027,10 @@ void Pipeline::fillDiagnostics()
   diag_.imu_rate = imu_.rate();
   diag_.map_fine = map_.fine().size();
   diag_.map_coarse = map_.coarse().size();
+  if (map_.persistent() && res_.t_ref - last_old_count_ >= 10 * kNsPerSec) {
+    diag_.map_old = map_.countOld(res_.t_ref);   // O(map): every 10 s only
+    last_old_count_ = res_.t_ref;
+  }
   diag_.voxel = res_.voxel_size;
   diag_.gate = gate_.tau();
   diag_.gyro_bias = bias_.bias();
@@ -702,6 +1039,11 @@ void Pipeline::fillDiagnostics()
   diag_.last_flags = res_.flags;
   diag_.last_num_degenerate = res_.num_degenerate;
   if (!res_.factors.empty()) {diag_.last_eigenvalues = res_.factors.back().hessian_eigenvalues;}
+  if (long_map_.enabled()) {
+    ++diag_.long_status[res_.long_status];
+    diag_.long_voxels = long_map_.size();
+    diag_.long_promoted = long_map_.promotedCount();
+  }
 }
 
 FrameRecord & Pipeline::recordFrame(TimeNs t_ref, const SE3 & T, const Mat6 & cov_lidar)
@@ -709,6 +1051,8 @@ FrameRecord & Pipeline::recordFrame(TimeNs t_ref, const SE3 & T, const Mat6 & co
   FrameRecord & rec = emitter_.newRecord();
   rec.T_odom_lidar = T;
   rec.cov_lidar = cov_lidar;
+  rec.corr_rot = corr_rot_cum_;
+  rec.corr_trans = corr_trans_cum_;
   rec.setMotion(res_.t_start, res_.t_end, t_ref, fromSec(cfg_.emit.request_tolerance), v_deskew_,
     deskew_.lever(), [this](double dt) {return deskew_.rotationAt(dt);});
   return rec;

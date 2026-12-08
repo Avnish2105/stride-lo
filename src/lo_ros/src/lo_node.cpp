@@ -75,6 +75,9 @@ void LoNode::declareRosParameters()
   d("topics.joints", std::string("/joint_states"), "sensor_msgs/JointState (self-filter, standstill)");
   d("topics.graph_odom", std::string(""), "nav_msgs/Odometry from the graph (translation seed); empty = off");
   d("topics.node_request", std::string(""), "lo_msgs/NodeRequest (emit.mode request); empty = off");
+  d("topics.witnesses", std::vector<std::string>{},
+    "nav_msgs/Odometry feedback sources (legs, VIO, ...); entry i = witness source i, "
+    "count must equal witness.count (DECISIONS I55)");
   d("topics.ptp_offset", std::string(""), "std_msgs/Float64 PTP offset [s] from a PTP monitor; empty = off");
   d("frames.base", std::string("base"), "Robot base frame (factor frame)");
   d("frames.lidar", std::string("livox_frame"), "LiDAR frame (CustomMsg points)");
@@ -108,6 +111,12 @@ bool LoNode::readRosParameters(std::string & error)
   rp_.topic_imu = get_parameter("topics.imu").as_string();
   rp_.topic_joints = get_parameter("topics.joints").as_string();
   rp_.topic_graph_odom = get_parameter("topics.graph_odom").as_string();
+  rp_.topic_witnesses = get_parameter("topics.witnesses").as_string_array();
+  if (static_cast<int>(rp_.topic_witnesses.size()) != cfg_.witness.count) {
+    error = "topics.witnesses has " + std::to_string(rp_.topic_witnesses.size()) +
+      " entries but witness.count is " + std::to_string(cfg_.witness.count);
+    return false;
+  }
   rp_.topic_node_request = get_parameter("topics.node_request").as_string();
   rp_.topic_ptp_offset = get_parameter("topics.ptp_offset").as_string();
   rp_.frame_base = get_parameter("frames.base").as_string();
@@ -267,6 +276,7 @@ LoNode::CallbackReturn LoNode::on_configure(const rclcpp_lifecycle::State &)
   imu_q_ = std::make_unique<lo::SpscQueue<ImuItem>>(4096);
   joint_q_ = std::make_unique<lo::SpscQueue<lo::JointSample>>(4096);
   graph_q_ = std::make_unique<lo::SpscQueue<lo::GraphOdomSample>>(1024);
+  witness_q_ = std::make_unique<lo::SpscQueue<WitnessItem>>(2048);
   request_q_ = std::make_unique<lo::SpscQueue<lo::TimeNs>>(256);
   ptp_q_ = std::make_unique<lo::SpscQueue<PtpItem>>(64);
   raw_buf_.reserve(static_cast<std::size_t>(cfg_.limits.max_raw_points));
@@ -346,6 +356,13 @@ void LoNode::createInterfaces()
     graph_sub_ = create_subscription<nav_msgs::msg::Odometry>(rp_.topic_graph_odom, rclcpp::QoS(50),
       [this](nav_msgs::msg::Odometry::ConstSharedPtr m) {onGraphOdom(m);});
   }
+  for (std::size_t i = 0; i < rp_.topic_witnesses.size(); ++i) {
+    const int source = static_cast<int>(i);
+    witness_subs_.push_back(create_subscription<nav_msgs::msg::Odometry>(rp_.topic_witnesses[i],
+      rclcpp::QoS(50), [this, source](nav_msgs::msg::Odometry::ConstSharedPtr m) {
+        witness_q_->push(WitnessItem{source, toGraphOdom(*m)});
+      }));
+  }
   if (!rp_.topic_node_request.empty()) {
     request_sub_ = create_subscription<lo_msgs::msg::NodeRequest>(rp_.topic_node_request,
       rclcpp::QoS(100).reliable(), [this](lo_msgs::msg::NodeRequest::ConstSharedPtr m) {onRequest(m);});
@@ -369,6 +386,7 @@ void LoNode::destroyInterfaces()
   imu_sub_.reset();
   joint_sub_.reset();
   graph_sub_.reset();
+  witness_subs_.clear();
   request_sub_.reset();
   ptp_sub_.reset();
   watchdog_timer_.reset();
@@ -560,6 +578,8 @@ void LoNode::drainQueues()
   while (joint_q_->pop(js)) {pipeline_->addJoints(js);}
   lo::GraphOdomSample g;
   while (graph_q_->pop(g)) {pipeline_->addGraphOdom(g);}
+  WitnessItem w;
+  while (witness_q_->pop(w)) {pipeline_->addWitness(w.source, w.s);}
   lo::TimeNs t;
   bool requests = false;
   while (request_q_->pop(t)) {

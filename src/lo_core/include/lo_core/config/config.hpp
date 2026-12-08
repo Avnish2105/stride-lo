@@ -19,15 +19,41 @@ struct Config
   {
     int max_raw_points = 40000;            ///< points per scan accepted (rest dropped + counted)
     int max_registration_points = 20000;   ///< after downsampling (uniform thinning beyond)
-    int map_fine_capacity = 600000;        ///< voxels
-    int map_coarse_capacity = 80000;       ///< voxels
+    int map_fine_capacity = 1500000;       ///< voxels (sized for the 1 km map, I60; was 600k)
+    int map_coarse_capacity = 300000;      ///< voxels (was 80k)
     int imu_buffer = 2048;                 ///< samples (>= 2 s at 500 Hz + margin)
     int joint_buffer = 4096;               ///< samples
     int graph_buffer = 512;                ///< graph odometry samples
     int request_buffer = 64;               ///< pending node requests
     int frame_records = 8;                 ///< accepted scans kept to answer late requests
     int timing_window = 600;               ///< scans kept for timing percentiles
+    int long_map_capacity = 400000;        ///< long-map voxels (allocated only if enabled)
+    int long_map_submaps = 64;             ///< long-map submap records (ring)
+    int long_map_reg_points = 4000;        ///< points used by the long-map registration
+    int witness_buffer = 512;              ///< samples per witness source
   } limits;
+
+  /// Optional feedback sources ("witnesses", DECISIONS I55): other estimates of the body motion
+  /// (leg odometry, camera SLAM / VIO, wheel odometry, ...), each a pose + twist stream like graph
+  /// odometry. They never enter the registration cost; a witness that disagrees with LO's step
+  /// over a scan beyond cov.graph_check_min / graph_check_rot_min_deg widens that scan's Σ.
+  struct Witness
+  {
+    int count = 0;                                   ///< sources in use (0..4)
+    std::vector<double> use_rot{1.0, 1.0, 1.0, 1.0};   ///< per source: compare rotation (0/1)
+    std::vector<double> use_trans{1.0, 1.0, 1.0, 1.0}; ///< per source: compare translation (0/1)
+    double timeout = 0.5;                            ///< samples older than this are not used [s]
+    /// Moving-object re-solve (DECISIONS I57, on by default since I60): when a witness disagrees above the
+    /// floors, solve again from the witness pose with a tight gate (only points that fit the
+    /// map there: the static world). Accepted only if LiDAR alone converges there with enough
+    /// support and agrees with the witness; the factor is that LiDAR-only solve, Σ x scale,
+    /// flag MOVING_OBJECT_REMOVED, the scan is not inserted. Otherwise Σ is inflated as before.
+    bool resolve = true;
+    double resolve_gate = 0.15;                      ///< correspondence gate of the re-solve [m]
+    double resolve_min_inliers = 0.3;                ///< share of points that must support it
+    double resolve_sigma_scale = 4.0;                ///< Σ multiplier of an accepted re-solve
+    int resolve_max_degenerate = 1;                  ///< unobservable directions allowed
+  } witness;
 
   struct Threads
   {
@@ -123,6 +149,10 @@ struct Config
     /// match LO's own displacement over its last >= 0.4 s window, as a mean velocity [m/s] ...
     double graph_max_dev = 0.15;
     double graph_holdoff = 2.0;            ///< ... else it is ignored for this long [s]
+    /// Compare only along translation directions LO observed in that window (DECISIONS I54).
+    /// Along a degenerate direction LO's "velocity" is its own seed fed back, so comparing it
+    /// gated the graph out exactly when it was the only information (SBB-1 platform slide).
+    bool graph_gate_observable = true;    ///< on by default since I60
   } seed;
 
   struct Gicp
@@ -190,6 +220,31 @@ struct Config
     /// lambda_min, fading to 0 at weak_lambda (scaled units, DECISIONS I31). 0 = off.
     double weak_lambda = 0.2;
     double weak_sigma = 0.025;
+    // ---- condition-dependent inflation (DECISIONS I46; all off by default = bit-identical) ----
+    /// Variance multiplier when graph odometry has been received but the translation seed came
+    /// from LO's own velocity (graph gated, SEED_NO_GRAPH): the fallback loop is less reliable.
+    double seed_fallback_scale = 1.0;
+    /// + 1 sigma per radian LO turned in one scan period (LO's own registered rotation, not the
+    /// gyro: hard rule 1). Rotation [rad/rad] and translation [m/rad]. Deskew and correspondence
+    /// errors grow with the rotation during the scan (GrandTour: FA rate 1 % < 5 deg/s, 10 % > 20).
+    double rate_rot = 0.0;
+    double rate_trans = 0.0;
+    /// Translation consistency with graph odometry (DECISIONS I49): when LO's step and the
+    /// graph's step over the same interval differ by more than graph_check_min [m], add
+    /// (graph_check_scale * difference)^2 to the translation variance. Only ever inflates; it is
+    /// applied even while the graph seed is gated. 0 = off. Default 4 cm (I55 floor, I60).
+    double graph_check_min = 0.04;
+    double graph_check_scale = 1.0;
+    /// Rotation counterpart of graph_check_min [deg] (DECISIONS I55; 0 = off): rotation sigma
+    /// += graph_check_scale * the angle difference. Applies to graph odometry and to every
+    /// witness source; only ever inflates. Default 0.4 deg (I60).
+    double graph_check_rot_min_deg = 0.4;
+    /// Factors that span rejected scans or follow a recovery: + (q * (t_j - t_i))^2 per axis.
+    double gap_trans_per_s = 0.0;           ///< [m/s]
+    double gap_rot_deg_per_s = 0.0;         ///< [deg/s]
+    /// Degenerate directions: also add leak^2 * their variance across the other directions, so a
+    /// slightly misaligned degenerate axis does not push its large error into claimed-precise ones.
+    double degenerate_leak = 0.0;
   } cov;
 
   struct Map
@@ -199,7 +254,90 @@ struct Config
     int max_pts_voxel = 20;
     double radius = 80.0;                  ///< [m]
     double ttl = 30.0;                     ///< unseen voxels removed after this [s]
+    /// Persistent 1 km map (FAST-LIO style, DECISIONS I56; on by default since I60). Off: the
+    /// 30 s map (`ttl`, `radius`), everything below unused. On: voxels kept past `ttl` (all, or
+    /// only once confirmed static), cube crop instead of `radius`, farthest-first eviction,
+    /// free-space carving, old-map guard; re-binning as in the 30 s map.
+    bool persistent = true;
+    double cube_half = 500.0;              ///< L-inf crop around the robot [m]
+    /// Re-binning costs ~0.5 ms per 1000 voxels (laptop): optionally allowed only while the fine
+    /// level holds fewer voxels. Default unlimited: a voxel size frozen too fine broke KAEB-1/3
+    /// (chain breaks), a cap of 150k still broke KAEB-3.
+    int rebin_max_voxels = 100000000;
+    /// Old content kept if observed in confirm_scans scans over confirm_span. Default 1 / 0 =
+    /// keep all (carving still removes what was seen through): most accurate on GrandTour
+    /// (1.12x vs 1.19x FAST-LIO2 for 5 / 3 s, DECISIONS I56).
+    int confirm_scans = 1;
+    double confirm_span = 0.0;             ///< [s]
+    double observe_period = 0.2;           ///< count at most one observation per period [s]
+    int carve_rays = 512;                  ///< free-space rays per inserted scan (0 = off)
+    double carve_max_range = 40.0;         ///< [m]
+    double carve_margin_voxels = 2.0;      ///< stop this many voxels before the endpoint
+    double carve_margin_range = 0.02;      ///< ... plus this share of the range
+    int carve_min_misses = 3;              ///< carved: misses >= this and misses > hits
+    /// Old-map guard: when more than this share of the inliers lie on old content (last hit
+    /// before map.ttl), solve again on young content only; Σ covers guard_scale x the gap.
+    double guard_old_share = 0.05;         ///< 0 = guard off
+    double guard_scale = 3.0;
+    double guard_fail_trans = 0.10;        ///< young-only solve failed: Σ += this² [m]
+    double guard_fail_rot_deg = 1.0;       ///< ... and this² [deg]
   } map;
+
+  /// Long-lived, safety-checked second map tier (docs/design/long_map.md, DECISIONS I53).
+  /// Off by default: with enable = false nothing below is used and the output is unchanged.
+  struct LongMap
+  {
+    bool enable = false;
+    double horizon = 300.0;                ///< submaps older than this are dropped [s]
+    double voxel = 0.4;                    ///< long-map leaf [m] (fixed, not re-binned)
+    double submap_time = 15.0;             ///< new submap after this time [s]
+    double submap_dist = 15.0;             ///< ... or this path length [m]
+    int max_pts_voxel = 20;
+    int promote_min_scans = 5;             ///< persistence filter: scans observing a voxel
+    double promote_min_span = 3.0;         ///< ... spanning at least this [s]
+    double candidate_ttl = 10.0;           ///< unpromoted voxels unseen this long are dropped [s]
+    int carve_rays = 512;                  ///< free-space rays per clean scan
+    double carve_max_range = 40.0;         ///< [m]
+    int carve_margin_voxels = 1;           ///< rays stop this many voxels before the hit
+    double carve_margin_range = 0.01;      ///< ... plus this share of the range
+    double miss_ratio = 0.5;               ///< voxel unusable if misses > ratio * hits
+    double remove_ratio = 2.0;             ///< voxel removed if misses >= ratio * hits
+    int min_misses = 3;                    ///< misses needed before either rule applies
+    double drift_rot_deg_per_100m = 0.66;  ///< drift model: heading [deg / 100 m path]
+    double drift_trans_per_100m = 1.0;     ///< drift model: translation [m / 100 m path]
+    /// Share of the drift-model variance added to each old voxel in the long cost (1 = all; the
+    /// chi^2 gate always uses the full drift model). Map drift is one rigid offset, not
+    /// independent per-voxel noise: the full value hides it from the long registration.
+    double drift_weight = 1.0;
+    int min_long_corr = 300;               ///< long-only correspondences needed to use it
+    double min_long_ratio = 0.05;          ///< ... as a share of the subsampled cloud
+    int iters = 8;                         ///< long-map Gauss-Newton iterations
+    /// Association: 0 recent_first (long map only where the recent map has nothing), 1 nearest
+    /// voxel of either tier, 2 long_first (a usable long voxel wins, like a persistent map).
+    int association = 2;
+    double inlier_min = 0.5;               ///< inlier ratio of the two-tier registration
+    double bias_min = 0.02;                ///< per-submap residual bias limit [m]
+    double bias_sigma = 3.0;               ///< ... and in standard errors
+    double submap_inlier_min = 0.5;        ///< per-submap long-correspondence inlier ratio
+    int submap_min_corr = 30;              ///< correspondences for a per-submap verdict
+    int blacklist_scans = 50;              ///< failed submap disabled this many scans
+    int readmit_passes = 5;                ///< consecutive passes needed to come back
+    double chi2 = 22.46;                   ///< consistency gate (6 dof, p = 0.999)
+    double cv_gate_trans = 0.1;            ///< motion prior gate [m]
+    double cv_gate_rot_deg = 2.0;
+    double gain = 0.05;                    ///< share of the projected disagreement applied per scan
+    double max_corr_trans = 0.002;         ///< largest correction per scan [m]
+    double max_corr_rot_deg = 0.02;        ///< largest correction per scan [deg]
+    double cov_scale = 9.0;                ///< Σ += scale * correction^2 (9 = 3 sigma)
+    int watchdog_window = 100;             ///< scans
+    double watchdog_trans = 0.1;           ///< |net applied correction| over the window before a flush [m]
+    double watchdog_rot_deg = 1.0;         ///< (both below window x clamp: 0.2 m, 2 deg)
+    double watchdog_fail_ratio = 0.3;      ///< gate failures / attempts before a flush
+    int watchdog_min_attempts = 20;
+    double flush_cooldown = 10.0;          ///< no long-map use or insert after a flush [s]
+    double scene_overlap_drop = 0.5;       ///< suspend if overlap < this * its running median
+    double scene_conflict_ratio = 0.2;     ///< suspend if this share of rays cross usable voxels
+  } long_map;
 
   struct Emit
   {

@@ -5,6 +5,9 @@
 //       [--config extra.yaml]... [--set name=value]...
 //       [--requests-from /estimator/odometry_keyframe | --requests-imu /imu/data [--request-rate 10]]
 //       [--start S] [--duration S] [--arrival bag|stamp] [--verbose]
+// --arrival bag (default): message arrival = bag receive time; a scan is processed when the next
+// one arrives. --arrival stamp: arrival = sensor stamps, a scan arrives at its last point and is
+// processed once the IMU covers it (a following scan waits for that, for at most one scan).
 //
 // Output bag (MCAP): /stride_lo/factor, /stride_lo/odometry, /stride_lo/node_request (requests
 // that were fed) and copies of /tf_static, the ground truth and FAST-LIO topics for evaluate.py.
@@ -22,6 +25,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include <sys/resource.h>
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <livox_ros_driver2/msg/custom_msg.hpp>
@@ -57,6 +62,10 @@ struct Args
   std::string gt_topic = "/ground_truth/odom";
   std::string fastlio_topic = "/Odometry";
   bool verbose = false;
+  std::string scan_log;   ///< per-scan CSV (timing + long-map decision)
+  std::vector<std::string> witnesses;   ///< nav_msgs/Odometry topics fed as witness sources
+  std::string cloud_dump; ///< binary dump of deskewed registration clouds (analysis only)
+  double dump_from = 0.0, dump_to = -1.0;   ///< dump window [s from the first scan]
 };
 
 void usage()
@@ -65,7 +74,11 @@ void usage()
     "lo_replay --bag DIR [--robot anymal_c|default|stride_rig] [--out DIR] [--config FILE]...\n"
     "          [--set name=value]... [--requests-from TOPIC | --requests-imu TOPIC [--request-rate HZ]]\n"
     "          [--request-latency S] [--start S] [--duration S] [--arrival bag|stamp] [--gt TOPIC]\n"
-    "          [--verbose]\n"
+    "          [--verbose] [--scan-log FILE] [--cloud-dump FILE [--dump-window S0:S1]]\n"
+    "          [--witness TOPIC]...  (nav_msgs/Odometry feedback sources; set witness.count)\n"
+    "  --cloud-dump FILE: per scan in the window (seconds from the first scan): t_ref, verdict,\n"
+    "                     T_odom_lidar, T_odom_base (4x4 row-major doubles), n, n x float xyz\n"
+    "                     (deskewed registration cloud, LiDAR frame at t_ref)\n"
     "  --request-latency S: deliver --requests-from requests at stamp + S (a backend that publishes\n"
     "                       NodeRequest at node creation) instead of their bag receive time\n");
 }
@@ -112,6 +125,16 @@ int main(int argc, char ** argv)
     else if (s == "--arrival") {a.arrival = next();}
     else if (s == "--gt") {a.gt_topic = next();}
     else if (s == "--verbose") {a.verbose = true;}
+    else if (s == "--scan-log") {a.scan_log = next();}
+    else if (s == "--cloud-dump") {a.cloud_dump = next();}
+    else if (s == "--witness") {a.witnesses.push_back(next());}
+    else if (s == "--dump-window") {
+      const std::string w = next();
+      const auto c = w.find(':');
+      if (c == std::string::npos) {usage(); return 2;}
+      a.dump_from = std::stod(w.substr(0, c));
+      a.dump_to = std::stod(w.substr(c + 1));
+    }
     else {usage(); return 2;}
   }
   if (a.bag.empty()) {usage(); return 2;}
@@ -249,6 +272,9 @@ int main(int argc, char ** argv)
     rosbag2_storage::StorageFilter filter;
     filter.topics = {topic_lidar, topic_imu, topic_joints, a.gt_topic, a.fastlio_topic};
     if (!topic_graph.empty()) {filter.topics.push_back(topic_graph);}
+    for (const auto & w : a.witnesses) {
+      if (w != topic_graph) {filter.topics.push_back(w);}
+    }
     if (!a.requests_from.empty() && !inject_requests) {filter.topics.push_back(a.requests_from);}
     if (!a.requests_imu.empty() && a.requests_imu != topic_imu) {filter.topics.push_back(a.requests_imu);}
     reader.set_filter(filter);
@@ -263,7 +289,7 @@ int main(int argc, char ** argv)
   const lo::TimeNs req_period = lo::fromSec(1.0 / a.request_rate);
   rclcpp::Serialization<lo_msgs::msg::LoFactor> ser_factor;
   // The CDR serializer skips alignment padding without writing it, so a fresh buffer hashes
-  // whatever the allocator returned (seen on the Orin: same values, different hash, I42).
+  // whatever the allocator returned (seen on the Orin: same values, different hash, I59).
   // Serialize into one reused buffer that is zeroed first, so padding is always 0.
   rclcpp::SerializedMessage sm(4096);
   const auto wall0 = std::chrono::steady_clock::now();
@@ -280,11 +306,58 @@ int main(int argc, char ** argv)
       }
     };
 
+  std::FILE * scan_log = nullptr;
+  if (!a.scan_log.empty()) {
+    scan_log = std::fopen(a.scan_log.c_str(), "w");
+    if (scan_log) {
+      std::fprintf(scan_log, "t_ref,verdict,total_ms,long_ms,long_status,long_overlap,long_inliers,"
+        "long_chi2,raw_t,raw_r_deg,applied_t,applied_r_deg,conflict_ratio,dynamic_ratio,inserted,"
+        "flushed,failed_submap,num_degenerate,map_voxels,old_share,guard_dev_m,"
+        "guard_dev_deg,flags,reg_ms,extra_ms,map_ms\n");
+    }
+  }
+  std::FILE * cloud_dump = a.cloud_dump.empty() ? nullptr : std::fopen(a.cloud_dump.c_str(), "wb");
+  std::vector<float> dump_xyz;
+  lo::TimeNs first_scan_t = -1;
+  std::vector<double> scan_ms;
+  scan_ms.reserve(1 << 16);
   auto process_pending = [&]() {
       if (!pending) {return;}
       const lo::RawScan scan = lo_ros::toRawScan(*pending, raw);
       const lo::ScanResult & r = pipeline.process(scan, pending_arrival);
       ++scans;
+      scan_ms.push_back(r.timings.total);
+      if (scan_log) {
+        std::fprintf(scan_log, "%.6f,%s,%.3f,%.3f,%s,%d,%d,%.4g,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%d,%d,%d,%d,%zu,%.4f,%.4f,%.3f,%u,%.2f,%.2f,%.2f\n",
+          lo::toSec(r.t_ref), lo::toString(r.verdict), r.timings.total, r.timings.long_map,
+          lo::toString(static_cast<lo::LongStatus>(r.long_status)), r.long_overlap, r.long_inliers,
+          r.long_chi2, r.long_delta_raw.tail<3>().norm(), r.long_delta_raw.head<3>().norm() * lo::kRadToDeg,
+          r.long_delta_applied.tail<3>().norm(), r.long_delta_applied.head<3>().norm() * lo::kRadToDeg,
+          r.long_conflict_ratio, r.long_dynamic_ratio, r.long_inserted ? 1 : 0, r.long_flushed ? 1 : 0,
+          r.long_failed_submap, r.num_degenerate, pipeline.localMap().size(), r.old_share,
+          r.guard_dev_m, r.guard_dev_deg, r.flags, r.timings.registration, r.timings.extra_solves,
+          r.timings.map);
+      }
+      if (first_scan_t < 0) {first_scan_t = r.t_ref;}
+      const double rel = lo::toSec(r.t_ref - first_scan_t);
+      if (cloud_dump && rel >= a.dump_from && (a.dump_to < 0 || rel <= a.dump_to)) {
+        const lo::Cloud & c = pipeline.deskewedCloud();
+        const double t = lo::toSec(r.t_ref);
+        const std::int32_t v = static_cast<std::int32_t>(r.verdict);
+        const Eigen::Matrix<double, 4, 4, Eigen::RowMajor> Tl = r.T_odom_lidar.matrix();
+        const Eigen::Matrix<double, 4, 4, Eigen::RowMajor> Tb = r.T_odom_base.matrix();
+        const std::int32_t n = static_cast<std::int32_t>(c.size());
+        dump_xyz.resize(3 * c.size());
+        for (std::size_t i = 0; i < c.size(); ++i) {
+          for (int k = 0; k < 3; ++k) {dump_xyz[3 * i + k] = static_cast<float>(c.points[i](k));}
+        }
+        std::fwrite(&t, sizeof t, 1, cloud_dump);
+        std::fwrite(&v, sizeof v, 1, cloud_dump);
+        std::fwrite(Tl.data(), sizeof(double), 16, cloud_dump);
+        std::fwrite(Tb.data(), sizeof(double), 16, cloud_dump);
+        std::fwrite(&n, sizeof n, 1, cloud_dump);
+        std::fwrite(dump_xyz.data(), sizeof(float), dump_xyz.size(), cloud_dump);
+      }
       write_factors(r.factors);
       if (r.pose_valid) {
         const auto o = lo_ros::toOdometry(r, "stride_odom", frame_base);
@@ -293,14 +366,24 @@ int main(int argc, char ** argv)
       }
       if (a.verbose) {
         std::printf("t=%9.3f %-10s %-8s %-24s reg=%5d inl=%.2f res=%.4f it=%d/%d deg=%d v=%.2f "
-          "gate=%.3f emin=%.4f fac=%d %.1fms flags=0x%x dev=%.3fm/%.2fdeg step=%.3fm/%.2fdeg\n",
+          "gate=%.3f emin=%.4f fac=%d %.1fms flags=0x%x dev=%.3fm/%.2fdeg step=%.3fm/%.2fdeg gyro=%.3fdeg/%.3fs imuhead=%.2fms end=%.2fms graph=%.3fm wit=%.3fm/%.2fdeg\n",
           lo::toSec(r.t_ref), lo::toString(r.state),
           lo::toString(r.verdict), lo::toString(r.reason), r.num_registration, r.inlier_ratio,
           r.residual_rms, r.iterations_coarse, r.iterations_fine, r.num_degenerate, r.voxel_size,
           r.gate, r.eigenvalues[0], r.factors.size, r.timings.total, r.flags, r.seed_dev_trans,
-          r.seed_dev_rot_deg, r.max_step_trans, r.max_step_rot_deg);
+          r.seed_dev_rot_deg, r.max_step_trans, r.max_step_rot_deg, r.gyro_dev_deg, r.gyro_dt, r.imu_head_ms, r.scan_end_ms, r.graph_dev_m, r.witness_dev_m, r.witness_dev_deg);
       }
       pending.reset();
+    };
+
+  struct Held {livox_ros_driver2::msg::CustomMsg msg; lo::TimeNs end; lo::TimeNs arrival;};
+  std::optional<Held> queued;   // --arrival stamp: the scan after `pending`
+  auto promote = [&]() {
+      if (pending || !queued) {return;}
+      pending = std::move(queued->msg);
+      pending_end = queued->end;
+      pending_arrival = queued->arrival;
+      queued.reset();
     };
 
   auto inject_until = [&](lo::TimeNs now) {
@@ -334,11 +417,23 @@ int main(int argc, char ** argv)
       if (t_first < 0) {t_first = t0;}
       if (lo::toSec(t0 - t_first) < a.start) {continue;}
       if (a.duration > 0 && lo::toSec(t0 - t_first) > a.start + a.duration) {break;}
-      process_pending();   // a newer scan arrived: the previous one goes now (IMU gap if any)
       std::uint32_t max_off = 0;
       for (const auto & p : msg.points) {max_off = std::max(max_off, p.offset_time);}
-      pending_end = t0 + static_cast<lo::TimeNs>(max_off);
-      pending_arrival = (a.arrival == "stamp") ? pending_end : recv;
+      const lo::TimeNs end = t0 + static_cast<lo::TimeNs>(max_off);
+      const lo::TimeNs arr = (a.arrival == "stamp") ? end : recv;
+      if (a.arrival == "stamp" && pending) {
+        // Bags logged at the scan START stamp (e.g. rosbags-converted ROS 1 bags) hold the next
+        // scan before the IMU that covers this one: wait for the IMU, at most one scan (I42).
+        if (queued) {
+          process_pending();
+          promote();
+        }
+        queued = Held{std::move(msg), end, arr};
+        continue;
+      }
+      process_pending();   // a newer scan arrived: the previous one goes now (IMU gap if any)
+      pending_end = end;
+      pending_arrival = arr;
       pending = std::move(msg);
       continue;
     }
@@ -372,8 +467,14 @@ int main(int argc, char ** argv)
         for (int j = 0; j < s.n; ++j) {s.q[j] = m.position[j]; s.qd[j] = s.has_velocity ? m.velocity[j] : 0.0;}
       }
       pipeline.addJoints(s);
-    } else if (topic == topic_graph) {
-      pipeline.addGraphOdom(lo_ros::toGraphOdom(deserialize<nav_msgs::msg::Odometry>(bm)));
+    } else if (topic == topic_graph || std::find(a.witnesses.begin(), a.witnesses.end(), topic) !=
+      a.witnesses.end())
+    {
+      const auto g = lo_ros::toGraphOdom(deserialize<nav_msgs::msg::Odometry>(bm));
+      if (topic == topic_graph) {pipeline.addGraphOdom(g);}
+      for (std::size_t i = 0; i < a.witnesses.size(); ++i) {
+        if (a.witnesses[i] == topic) {pipeline.addWitness(static_cast<int>(i), g);}
+      }
     } else if (topic == a.requests_from) {
       const auto m = deserialize<nav_msgs::msg::Odometry>(bm);
       pipeline.addNodeRequest(lo_ros::toNs(m.header.stamp));
@@ -384,12 +485,29 @@ int main(int argc, char ** argv)
       ++requests_fed;
     }
     // the pending scan goes as soon as the IMU covers it
-    if (pending && pipeline.coverage(pending_end) == lo::Pipeline::Coverage::READY) {process_pending();}
+    while (pending && pipeline.coverage(pending_end) == lo::Pipeline::Coverage::READY) {
+      process_pending();
+      promote();
+    }
   }
+  process_pending();
+  promote();
   process_pending();
   if (inject_requests) {inject_until(std::numeric_limits<lo::TimeNs>::max() / 2);}
   writer.close();
+  if (scan_log) {std::fclose(scan_log);}
+  if (cloud_dump) {std::fclose(cloud_dump);}
   pipeline.updatePercentiles();
+  auto whole_pct = [&](double p) {
+      if (scan_ms.empty()) {return 0.0;}
+      std::vector<double> v = scan_ms;
+      const auto k = static_cast<std::size_t>(std::lround(p * static_cast<double>(v.size() - 1)));
+      std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(k), v.end());
+      return v[k];
+    };
+  struct rusage ru {};
+  getrusage(RUSAGE_SELF, &ru);
+  const double peak_rss_mb = static_cast<double>(ru.ru_maxrss) / 1024.0;   // Linux: kB
   const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
   const lo::Diagnostics & d = pipeline.diagnostics();
 
@@ -416,7 +534,21 @@ int main(int argc, char ** argv)
     js << (first ? "" : ", ") << "\"" << lo::toString(static_cast<lo::RejectReason>(r)) << "\": " << d.reject_reasons[r];
     first = false;
   }
-  js << "},\n  \"wall_s\": " << wall << "\n}\n";
+  js << "},\n  \"timing_all_p50_ms\": " << whole_pct(0.5) << ", \"timing_all_p99_ms\": "
+     << whole_pct(0.99) << ", \"peak_rss_mb\": " << peak_rss_mb << ",\n";
+  if (cfg.long_map.enable) {
+    js << "  \"long_map\": {\"flushes\": " << d.long_flushes << ", \"resets\": " << d.long_resets
+       << ", \"inserted\": " << d.long_inserted << ", \"voxels_end\": " << d.long_voxels
+       << ", \"promoted_end\": " << d.long_promoted << ", \"status\": {";
+    bool f1 = true;
+    for (std::size_t k = 0; k < d.long_status.size(); ++k) {
+      js << (f1 ? "" : ", ") << "\"" << lo::toString(static_cast<lo::LongStatus>(k)) << "\": "
+         << d.long_status[k];
+      f1 = false;
+    }
+    js << "}},\n";
+  }
+  js << "  \"wall_s\": " << wall << "\n}\n";
   js.close();
   std::printf("lo_replay: %" PRIu64 " scans, %" PRIu64 " factors (acc %" PRIu64 " deg %" PRIu64 " rej %" PRIu64
     "), losts %" PRIu64 ", chain breaks %" PRIu64 ", t_med %.1f ms p99 %.1f ms, %.1f s wall, output %s\n",

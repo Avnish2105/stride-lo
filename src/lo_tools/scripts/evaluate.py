@@ -11,8 +11,9 @@ Metrics (docs/DESIGN.md "Validation and acceptance criteria"):
   accepts (NEES > 40), availability (requests answered), and a kappa suggestion (NEES ~ 6).
 """
 import argparse
+import os
+import glob
 import json
-import math
 import sys
 
 import numpy as np
@@ -27,94 +28,9 @@ except ImportError as e:  # pragma: no cover
 FALSE_ACCEPT_NEES = 40.0
 
 
-# ---------------------------------------------------------------- SE(3), rotation first
-def quat_to_R(x, y, z, w):
-    n = math.sqrt(x * x + y * y + z * z + w * w)
-    x, y, z, w = x / n, y / n, z / n, w / n
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-
-
-def pose_to_T(p):
-    T = np.eye(4)
-    T[:3, :3] = quat_to_R(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w)
-    T[:3, 3] = [p.position.x, p.position.y, p.position.z]
-    return T
-
-
-def so3_log(R):
-    c = max(-1.0, min(1.0, (np.trace(R) - 1.0) / 2.0))
-    th = math.acos(c)
-    w = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
-    if th < 1e-9:
-        return 0.5 * w
-    if math.pi - th < 1e-6:   # near pi: use the symmetric part
-        A = (R + np.eye(3)) / 2.0
-        k = int(np.argmax(np.diag(A)))
-        v = A[:, k] / math.sqrt(max(A[k, k], 1e-12))
-        return th * v
-    return th / (2.0 * math.sin(th)) * w
-
-
-def skew(v):
-    return np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
-
-
-def se3_log(T):
-    """Rotation-first tangent [omega; rho] (GTSAM Pose3::Logmap)."""
-    w = so3_log(T[:3, :3])
-    th = np.linalg.norm(w)
-    W = skew(w)
-    if th < 1e-9:
-        Vinv = np.eye(3) - 0.5 * W
-    else:
-        Vinv = np.eye(3) - 0.5 * W + (1.0 / th ** 2) * (1 - (th * math.sin(th)) / (2 * (1 - math.cos(th)))) * W @ W
-    return np.concatenate([w, Vinv @ T[:3, 3]])
-
-
-def inv(T):
-    Ti = np.eye(4)
-    Ti[:3, :3] = T[:3, :3].T
-    Ti[:3, 3] = -T[:3, :3].T @ T[:3, 3]
-    return Ti
-
-
-def slerp_R(R0, R1, a):
-    w = so3_log(R0.T @ R1)
-    th = np.linalg.norm(w)
-    if th < 1e-12:
-        return R0
-    k = w / th
-    K = skew(k)
-    t = a * th
-    return R0 @ (np.eye(3) + math.sin(t) * K + (1 - math.cos(t)) * K @ K)
-
-
-class Trajectory:
-    def __init__(self, stamps, poses):
-        order = np.argsort(stamps)
-        self.t = np.asarray(stamps, dtype=np.int64)[order]
-        self.T = [poses[i] for i in order]
-
-    def __len__(self):
-        return len(self.t)
-
-    def at(self, t, max_gap_ns=200_000_000):
-        i = int(np.searchsorted(self.t, t))
-        if i < len(self.t) and self.t[i] == t:
-            return self.T[i]
-        if i == 0 or i >= len(self.t):
-            return None
-        t0, t1 = self.t[i - 1], self.t[i]
-        if t1 - t0 > max_gap_ns:
-            return None
-        a = (t - t0) / (t1 - t0)
-        T = np.eye(4)
-        T[:3, :3] = slerp_R(self.T[i - 1][:3, :3], self.T[i][:3, :3], a)
-        T[:3, 3] = (1 - a) * self.T[i - 1][:3, 3] + a * self.T[i][:3, 3]
-        return T
+sys.path.insert(0, __file__.rsplit('/', 1)[0])
+from trajmath import (  # noqa: E402,F401  (ROS-free math, shared with benchmark.py)
+    Trajectory, inv, path_length, pose_to_T, quat_to_R, rpe, se3_log, so3_log)
 
 
 def static_transform(tf_msgs, parent, child):
@@ -137,17 +53,14 @@ def static_transform(tf_msgs, parent, child):
     return T
 
 
-def path_length(traj):
-    return sum(float(np.linalg.norm(traj.T[k][:3, 3] - traj.T[k - 1][:3, 3])) for k in range(1, len(traj)))
-
-
 def stamp_ns(s):
     return s.sec * 1_000_000_000 + s.nanosec
 
 
 def read_bag(path, topics):
     reader = rosbag2_py.SequentialReader()
-    reader.open(rosbag2_py.StorageOptions(uri=path, storage_id='mcap'),
+    storage = 'sqlite3' if glob.glob(os.path.join(path, '*.db3')) else 'mcap'   # converted datasets: sqlite3
+    reader.open(rosbag2_py.StorageOptions(uri=path, storage_id=storage),
                 rosbag2_py.ConverterOptions('cdr', 'cdr'))
     types = {t.name: t.type for t in reader.get_all_topics_and_types()}
     reader.set_filter(rosbag2_py.StorageFilter(topics=[t for t in topics if t in types]))
@@ -156,37 +69,6 @@ def read_bag(path, topics):
         topic, data, _ = reader.read_next()
         out[topic].append(deserialize_message(data, get_message(types[topic])))
     return out, types
-
-
-def rpe(lo, gt, segment, chain_of=None):
-    """Relative translation error [%] and rotation error [deg/m] over GT segments of `segment`
-    metres (one every 5 poses): (mean trans, mean rot, count, per-segment trans list, rot list)."""
-    pairs = [(t, T, gt.at(t)) for t, T in zip(lo.t, lo.T)]
-    pairs = [(t, T, G) for t, T, G in pairs if G is not None]
-    if len(pairs) < 2:
-        return float('nan'), float('nan'), 0, [], []
-    dist = [0.0]
-    for k in range(1, len(pairs)):
-        dist.append(dist[-1] + float(np.linalg.norm(pairs[k][2][:3, 3] - pairs[k - 1][2][:3, 3])))
-    et, er = [], []
-    j = 0
-    for i in range(0, len(pairs), 5):
-        j = max(j, i)
-        while j < len(pairs) and dist[j] - dist[i] < segment:
-            j += 1
-        if j >= len(pairs):
-            break
-        if chain_of is not None and chain_of(pairs[i][0]) != chain_of(pairs[j][0]):
-            continue
-        d_gt = inv(pairs[i][2]) @ pairs[j][2]
-        d_lo = inv(pairs[i][1]) @ pairs[j][1]
-        e = inv(d_gt) @ d_lo
-        L = dist[j] - dist[i]
-        et.append(float(np.linalg.norm(e[:3, 3]) / L * 100.0))
-        er.append(float(math.degrees(np.linalg.norm(so3_log(e[:3, :3]))) / L))
-    if not et:
-        return float('nan'), float('nan'), 0, [], []
-    return float(np.mean(et)), float(np.mean(er)), len(et), et, er
 
 
 def main():

@@ -22,6 +22,19 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
    STRIDE arm64 image once the Orin has >= 15 GB free, and timing on real Mid-360 scans.
 2. Real Mid-360 bags with ground truth: `time_offset.py` for `imu.time_offset` (the sim value
    −2.25 ms is the emulated driver latency, I34), then κ / floor / λ_min per TUNING.md (I32).
+   GrandTour stand-in **done** (2026-12-05, results log below): skew fix (I43), benchmark (I44),
+   tuned `anymal_d_grandtour.yaml` (I45, I46), silent IMU fallback at request times fixed (I48),
+   graph-odometry consistency check (I49): 0 false accepts attributable to STRIDE on the tuning
+   and held-out sets (the 3 + 1 left are GT glitches). Open: (a) Σ is conservative (mean NEES
+   ~1.4; the rate term cannot come down without false accepts); (b) S7 for
+   requests just past a scan end (I47); (c) `imu.time_offset` on the real robot still from
+   `time_offset.py` or the gyro-vs-GT method (TUNING §2).
+   2026-12-06: diagnosis vs FAST-LIO2 and the `lo_lio_example` IMU+LiDAR backend (I50–I52);
+   open: a drift- and dynamic-object-safe persistent map is the remaining lever (I52).
+   2026-12-08: persistent 1 km map + witness feedback + moving-object re-solve (I54–I57, branch
+   `feat/persistent-map`) passes the GrandTour gate and is on by default (I60). Open: LOSTs
+   20 → 32, Orin p99 (est. ≈ 65 ms on the sim bags, ≈ 95 ms on KAEB-1 vs the 50 ms budget;
+   `map.persistent: false` is the fallback), LIO_REPORT §8.3.
 3. Integration into a real backend (e.g. `factor_graph_estimator`) is done in that repo by its
    owner, against [INTEGRATION.md](INTEGRATION.md); STRIDE is not a FAST-LIO drop-in (I40).
 4. PR #1 `feat/stride-lo` → `main` opened 2026-11-23 (https://github.com/Avnish2105/stride-lo/pull/1); merge is the owner's call.
@@ -29,6 +42,22 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 ## Results log
 
 (numbers per phase: RPE, NEES, availability, timing, false accepts)
+
+- **Persistent 1 km map + moving-object re-solve** (2026-12-08, branch `feat/persistent-map`,
+  I54–I57, LIO_REPORT §8). Opt-in, flag-off bit-identical. 31 clean-GT missions (pm8): 0
+  STRIDE-caused false accepts, 0 lost tracks, raw ATE median 0.310 → 0.131 m (FAST-LIO2 0.232),
+  per mission 1.36× → 1.09× FAST-LIO2 (15/31 better), 0.1 s 10.7 → 10.6 mm, B ATE 0.441 → 0.362 m,
+  LOSTs 20 → 32 (SBB-1, HIL-1), peak RSS 226 → 597 MB, laptop p99 33–55 ms alone (re-bin spikes
+  ≤ 140 ms). Sim: departing / walking train 2 / 216 → 0 false accepts; lying witnesses 0 accepted.
+  Tests: 109/109. Made the default (I60); GPS-denied sim bags with it: RPE 0.132 → 0.133 %,
+  0 → 0 false accepts, t_p99 23.1 → 37.1 ms laptop.
+
+- **Long map 300 s** (2026-12-07, branch `feat/long-map-300s`, I53, LIO_REPORT §7). Opt-in
+  `long_map.enable`, default off (flag-off output identical on 7 bags vs 3b03b9b; tests 98/98).
+  31 clean GrandTour missions: 0.1 s 10.7 → 10.4 mm, tier-B ATE 0.441 → 0.368 m, raw ATE 0.310 →
+  0.312 m, SBB-1 2.49 → 0.42 m, LOSTs 20 → 16, 1 STRIDE-caused false accept (KAEB-1) → **gate
+  failed** (also at 90/180 s). Timing x86 pinned p50/p99 11.1/26.0 ms (baseline 8.2/20.8), peak
+  RSS +77 MB. Proposed next step: decoupled correction (§7.5).
 
 - **Phase 0** (2026-11-22): `stride-lo:dev` image builds (6.75 GB: Jazzy, GTSAM 4.3.0, Livox SDK2 +
   driver, Sophus 1.22.10, Gazebo Harmonic). small_gicp v1.0.1 vendored, 4 patches apply.
@@ -102,6 +131,35 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
   rebuild 42 s (95 % ccache hits); no-op build < 1 s. Build/test console output 430/1070 →
   ~20/30 lines. CLAUDE.md rewritten (container environment, on-demand docs, long-job rules);
   `docs/ARCHITECTURE.md` expanded into the entry-point mental model.
+- **Real-data benchmark: RTK-SLAM dataset** (2026-12-03,
+  [benchmarks/rtk_slam/](../benchmarks/rtk_slam/README.md)). Handheld Mid-360, 4 sequences / 2.4 km,
+  87 surveyed checkpoints; defaults + `rtk_slam_handheld.yaml` (I41), `lo_replay --arrival stamp` (I42).
+  SE3 checkpoint RMSE, STRIDE vs FAST-LIO-SAM (shipped trajectories, official scorer):
+  Construction 1 0.242 / 0.220 m, Construction 2 **0.065** / 0.089 m, Stadtgarten 1 2.997 / 0.065 m,
+  Stadtgarten 2 5.367 / 0.077 m. Availability 0.895–0.970, LOSTs 2–21, t_med 6.1–6.5 ms / p99
+  13.8–18.0 ms. The park error comes from a few rejection episodes that the standalone debug
+  odometry carries over (segment RMSE 0.050–0.751 m); 24–73 scans per sequence are lost to a
+  clock-skew false positive (check off: Stadtgarten 2 5.37 → 2.09 m). *Stale since I43 (skew fix, 2026-12-05): re-run before quoting.*
+- **GrandTour real-data tuning + library comparison** (2026-12-05,
+  [benchmarks/grandtour/](../benchmarks/grandtour/README.md)). 49 ANYmal D missions converted;
+  8 excluded for degraded GT (three-cornered hat), 32 scored. Tier A medians, STRIDE / FAST-LIO2 /
+  KISS-ICP r20: trans 0.1 s 13.7 / 11.8 / 18.5 mm, wrong 1 s intervals 2.4 / 11.5 / 33.9 %,
+  diverged 0 / 4 / 0. Tuning (25 missions, 6 held out), false accepts / mean NEES / availability:
+  default 2776 / 8.46 / 0.904 → graph gate + rot floor (I45) 479 / 3.58 / 0.910 → condition Σ terms
+  + gyro 1° (I46) 21 / 1.46 / 0.909 → request-time fix + standstill 2 mm (I48) **11 / 1.44 / 0.930**
+  (LOSTs 126 → 15) → graph check + gyro 0.8° (I49) **3 / 1.40 / 0.930**, all 3 GT glitches; held-out
+  446 / 6.48 / 0.905 → 3 / 0.97 / 0.907 (I48) → **1 / 0.96 / 0.907** (a GT glitch). default.yaml unchanged.
+  I48 changes lo_core for requests past a scan end; the 4 GPS-denied sim bags still on disk are
+  identical before/after (RPE 0.114–0.145 %, 0 false accepts, availability 0.992–1.000). The
+  25-bag suite's mcaps are no longer on disk (`/data/bags/batch_1118` holds only metadata).
+- **GrandTour diagnosis + LIO backend example** (2026-12-06, branch `feat/lio-backend-grandtour`,
+  I50–I52, `benchmarks/grandtour/LIO_REPORT.md`). Current-config STRIDE on 31 clean-GT missions:
+  0.1 s 10.7 mm / 0.143° (FAST-LIO2 11.3 / 0.249), tier-B ATE 0.441 m (0.235), raw 0.310 m
+  (0.232), 0 vs 4 divergences; 4 false accepts, all GT glitches. Cause: gap scoring (S-tier
+  0.262 m) and long-term heading drift (persistent map in FAST-LIO2), not tilt. New
+  `lo_lio_example` (Livox IMU preintegration + STRIDE factors, fixed-lag iSAM2): tier-B 0.302 m,
+  raw 0.296, coverage 0.993, 0 divergences; with legs 0.271 / 0.230 m. Map TTL 90/300 s rejected
+  (false accepts, SBB-1 divergence). Tests: 84/84.
 
 - **Orin, session 1** (2026-11-27). AGX Orin, L4T R39.2, Ubuntu 24.04, gcc 13.3, MAXN +
   `orin_setup.sh` (jetson_clocks, `performance` governor). Native build of small_gicp + lo_core +
@@ -124,7 +182,7 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 - **Orin, session 2** (2026-12-02). The 8 arm64 allocations came from `PointCovariance`: the
   kd-tree `indices`/`nodes` (patch 0003 rebuild) grew whenever a scan had more points than
   any warm-up scan. x86 never hit that size in the test window. They are now reserved from
-  `limits.max_registration_points` at construction (I41). Allocation test 0 on both.
+  `limits.max_registration_points` at construction (I58). Allocation test 0 on both.
   Orin: lo_core 31/31, lo_synth 15/15 (determinism + all 13 fault cases, 198 s). x86 room
   output unchanged (acc 1353, RPE 0.097 %, NEES 1.64): memory reservation only, no
   algorithm change.
@@ -147,7 +205,7 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
   faults. The supervisor retried configure until `/tf_static` arrived, as designed.
   Determinism: the first Orin replay hashed differently from later ones although every
   factor and pose was equal. The cause was uninitialised CDR padding bytes in the replay hash
-  (I42), not STRIDE. Fixed: 3/3 Orin runs and 2/2 x86 runs now give the same hash. Orin and
+  (I59), not STRIDE. Fixed: 3/3 Orin runs and 2/2 x86 runs now give the same hash. Orin and
   x86 hashes still differ (floating point across architectures). Counts and metrics are equal.
 
 The plan as approved on 2026-11-21 is kept verbatim in [history/APPROVED_PLAN.md](history/APPROVED_PLAN.md).

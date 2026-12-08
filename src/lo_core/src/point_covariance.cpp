@@ -16,7 +16,7 @@ PointCovariance::PointCovariance(const Config & cfg, const Cloud & cloud)
 {
   // KdTreeBuilder resizes indices and nodes to the cloud size (<= capacity, which comes from
   // limits.max_registration_points). Reserve both up front so rebuild() never grows them: sizing
-  // them from whatever warm-up happened to see allocated on a later, larger scan (rule 5).
+  // them from whatever warm-up happened to see allocated on a later, larger scan (rule 5, I58).
   tree_.indices.reserve(cloud.capacity());
   tree_.nodes.reserve(cloud.capacity());
 }

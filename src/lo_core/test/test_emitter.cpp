@@ -188,3 +188,34 @@ TEST(Emitter, OverlapModeAnchorThenFactorAndChainBreak)
   const FrameRecord * d = addScan(e, 2.0, SE3());
   EXPECT_FALSE(e.emitNewest(*d, cloud, 0.3, out));
 }
+
+TEST(Emitter, GapFactorGrowsWithTheIntervalWhenConfigured)
+{
+  // DECISIONS I46: cov.gap_* adds (q * (t_j - t_i))^2 per axis to gap / after-recovery factors
+  // only; default 0 keeps Sigma_i + Sigma_j exactly.
+  Config cfg;
+  cfg.emit.mode = "overlap";
+  cfg.cov.gap_trans_per_s = 0.2;
+  cfg.cov.gap_rot_deg_per_s = 2.0;
+  Emitter e(cfg, 100, SE3());
+  e.startChain(7);
+  Cloud cloud(4);
+  FactorList out;
+  const Mat6 c0 = Mat6::Identity() * 1e-4;
+  EXPECT_FALSE(e.emitNewest(*addScan(e, 1.0, SE3()), cloud, 0.3, out));
+  ASSERT_TRUE(e.emitNewest(*addScan(e, 1.1, SE3(SO3(), Vec3(0.1, 0, 0))), cloud, 0.3, out));
+  EXPECT_TRUE(out.items[0].covariance.isApprox(c0, 1e-12));   // no gap: unchanged
+  e.noteReject();
+  const SE3 T2(SO3(), Vec3(0.4, 0, 0));
+  ASSERT_TRUE(e.emitNewest(*addScan(e, 1.6, T2), cloud, 0.3, out));
+  const FactorOut & g = out.items[1];
+  ASSERT_TRUE(g.flags & flags::SPANS_GAP);
+  const double span = (1.7 - 1.2);                        // scan ends: t_ref of each record
+  Mat6 C = transportCovariance(g.T_ij.inverse(), c0) + c0;
+  C = 0.5 * (C + C.transpose());
+  const double st = 0.2 * span, sr = 2.0 * kDegToRad * span;
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_NEAR(g.covariance(i, i), C(i, i) + sr * sr, 1e-12);
+    EXPECT_NEAR(g.covariance(i + 3, i + 3), C(i + 3, i + 3) + st * st, 1e-12);
+  }
+}

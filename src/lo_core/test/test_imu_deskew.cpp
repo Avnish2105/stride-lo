@@ -163,3 +163,27 @@ TEST(Deskew, RotationAboutTheBaseOriginMovesTheLidarExactly)
   }
   EXPECT_LT(worst, 0.005);
 }
+
+TEST(Deskew, EndSegmentsExtrapolateWithinTheRequestTolerance)
+{
+  // A request up to emit.request_tolerance outside the scan is answered from it (DECISIONS I48):
+  // the rotation model must keep turning there instead of holding the last sample's rotation.
+  Config cfg;
+  cfg.emit.request_tolerance = 0.002;
+  Extrinsics ext;
+  ImuBuffer imu(cfg);
+  const Vec3 w(0.0, 0.0, 1.0);   // rad/s, constant
+  for (int k = 0; k <= 20; ++k) {
+    ImuSample s;
+    s.t = fromSec(k * 0.005);
+    s.gyro = w;
+    imu.push(s);
+  }
+  Deskewer d(cfg, ext);
+  ASSERT_EQ(d.prepare(imu, true, fromSec(0.0), fromSec(0.1), fromSec(0.1), Vec3::Zero(), Vec3::Zero(),
+    Vec3::Zero()), DeskewMode::IMU);
+  EXPECT_NEAR(angleOf(d.rotationAt(0.002).inverse() * SO3::exp(w * 0.002)), 0.0, 1e-9);
+  EXPECT_NEAR(angleOf(d.rotationAt(-0.102).inverse() * SO3::exp(-w * 0.102)), 0.0, 1e-9);
+  // beyond the tolerance it is held, as before
+  EXPECT_NEAR(angleOf(d.rotationAt(0.010).inverse() * SO3::exp(w * 0.002)), 0.0, 1e-9);
+}

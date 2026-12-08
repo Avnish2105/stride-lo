@@ -80,3 +80,25 @@ TEST(Degeneracy, WellConstrainedHasNoDegenerateDirectionAndStepIsGaussNewton)
   const Vec6 gn = -Hp.ldlt().solve(b);
   EXPECT_TRUE(projectedStep(Hp, b, d, 0.0).isApprox(gn, 1e-9));
 }
+
+TEST(Degeneracy, LeakCoversAMisalignedDegenerateAxis)
+{
+  // DECISIONS I46: cov.degenerate_leak adds leak^2 * var across the other directions; 0 = off.
+  int N = 0;
+  const Mat6 H = corridorHp(200, 20.0, N) + 1e-3 * Mat6::Identity();
+  const DegeneracyInfo d = analyzeDegeneracy(H, 2.0, N, 0.02, 3);
+  ASSERT_EQ(d.num_degenerate, 1);
+  Config cfg;
+  const Mat6 off = registrationCovariance(H, d, 1e-3, cfg);
+  cfg.cov.degenerate_leak = 0.05;
+  const Mat6 on = registrationCovariance(H, d, 1e-3, cfg);
+  // along x (degenerate) unchanged; y gains (0.05 * 1 m)^2
+  EXPECT_NEAR(on(3, 3), off(3, 3), 1e-9);
+  EXPECT_NEAR(on(4, 4) - off(4, 4), 0.05 * 0.05 * cfg.degeneracy.sigma_trans * cfg.degeneracy.sigma_trans, 1e-6);
+  // a 1.3 m error 3 deg off the degenerate axis: inconsistent without the leak, covered with it
+  Vec6 e = Vec6::Zero();
+  e[3] = 1.3 * std::cos(3.0 * kDegToRad);
+  e[4] = 1.3 * std::sin(3.0 * kDegToRad);
+  EXPECT_GT(e.dot(off.ldlt().solve(e)), 40.0);
+  EXPECT_LT(e.dot(on.ldlt().solve(e)), 40.0);
+}

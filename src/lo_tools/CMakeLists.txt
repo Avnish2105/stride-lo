@@ -39,7 +39,20 @@ install(PROGRAMS
   scripts/run_fault_suite.sh
   scripts/soak.py
   scripts/time_offset.py
+  scripts/to_tum.py
+  scripts/trajmath.py
+  scripts/benchmark.py
+  scripts/rtk_slam_eval.py
   scripts/stride_launcher.py
+  scripts/grandtour_convert.py
+  scripts/grandtour_dashboard.py
+  scripts/grandtour_pipeline.py
+  scripts/grandtour_triage.py
   DESTINATION lib/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_trajmath test/test_trajmath.py TIMEOUT 60)
+endif()
 
 ament_package()

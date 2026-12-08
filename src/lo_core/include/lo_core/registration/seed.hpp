@@ -21,6 +21,8 @@ public:
   explicit GraphOdomBuffer(const Config & cfg)
   : ring_(static_cast<std::size_t>(cfg.limits.graph_buffer)),
     timeout_(fromSec(cfg.seed.graph_timeout)) {}
+  GraphOdomBuffer(std::size_t capacity, double timeout_s)
+  : ring_(capacity), timeout_(fromSec(timeout_s)) {}
 
   bool push(const GraphOdomSample & s) {return ring_.push(s);}
   void clear() {ring_.clear();}
@@ -49,6 +51,9 @@ struct LoVelocity
   bool gate_valid{false};
   TimeNs g0{0}, g1{0};
   Vec3 g_disp{Vec3::Zero()};    ///< LiDAR translation over [g0, g1], LiDAR frame at g0
+  /// Projector onto the translation directions LO observed in every scan of [g0, g1] (LiDAR
+  /// frame at g0); identity unless seed.graph_gate_observable.
+  Mat3 g_proj{Mat3::Identity()};
 };
 
 struct SeedResult
@@ -90,6 +95,7 @@ private:
   SO3 R_li_;
   Vec3 lever_;                  ///< R_bl^T t_bl
   double v_max_, w_max_, max_dev_;
+  bool gate_observable_;
   TimeNs holdoff_;
   TimeNs gated_until_{kNoHoldoff};
 };
