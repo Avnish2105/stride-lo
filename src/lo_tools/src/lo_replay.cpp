@@ -63,6 +63,7 @@ struct Args
   std::string fastlio_topic = "/Odometry";
   bool verbose = false;
   std::string scan_log;   ///< per-scan CSV (timing + long-map decision)
+  std::vector<std::string> witnesses;   ///< nav_msgs/Odometry topics fed as witness sources
   std::string cloud_dump; ///< binary dump of deskewed registration clouds (analysis only)
   double dump_from = 0.0, dump_to = -1.0;   ///< dump window [s from the first scan]
 };
@@ -74,6 +75,7 @@ void usage()
     "          [--set name=value]... [--requests-from TOPIC | --requests-imu TOPIC [--request-rate HZ]]\n"
     "          [--request-latency S] [--start S] [--duration S] [--arrival bag|stamp] [--gt TOPIC]\n"
     "          [--verbose] [--scan-log FILE] [--cloud-dump FILE [--dump-window S0:S1]]\n"
+    "          [--witness TOPIC]...  (nav_msgs/Odometry feedback sources; set witness.count)\n"
     "  --cloud-dump FILE: per scan in the window (seconds from the first scan): t_ref, verdict,\n"
     "                     T_odom_lidar, T_odom_base (4x4 row-major doubles), n, n x float xyz\n"
     "                     (deskewed registration cloud, LiDAR frame at t_ref)\n"
@@ -125,6 +127,7 @@ int main(int argc, char ** argv)
     else if (s == "--verbose") {a.verbose = true;}
     else if (s == "--scan-log") {a.scan_log = next();}
     else if (s == "--cloud-dump") {a.cloud_dump = next();}
+    else if (s == "--witness") {a.witnesses.push_back(next());}
     else if (s == "--dump-window") {
       const std::string w = next();
       const auto c = w.find(':');
@@ -269,6 +272,9 @@ int main(int argc, char ** argv)
     rosbag2_storage::StorageFilter filter;
     filter.topics = {topic_lidar, topic_imu, topic_joints, a.gt_topic, a.fastlio_topic};
     if (!topic_graph.empty()) {filter.topics.push_back(topic_graph);}
+    for (const auto & w : a.witnesses) {
+      if (w != topic_graph) {filter.topics.push_back(w);}
+    }
     if (!a.requests_from.empty() && !inject_requests) {filter.topics.push_back(a.requests_from);}
     if (!a.requests_imu.empty() && a.requests_imu != topic_imu) {filter.topics.push_back(a.requests_imu);}
     reader.set_filter(filter);
@@ -357,12 +363,12 @@ int main(int argc, char ** argv)
       }
       if (a.verbose) {
         std::printf("t=%9.3f %-10s %-8s %-24s reg=%5d inl=%.2f res=%.4f it=%d/%d deg=%d v=%.2f "
-          "gate=%.3f emin=%.4f fac=%d %.1fms flags=0x%x dev=%.3fm/%.2fdeg step=%.3fm/%.2fdeg gyro=%.3fdeg/%.3fs imuhead=%.2fms end=%.2fms graph=%.3fm\n",
+          "gate=%.3f emin=%.4f fac=%d %.1fms flags=0x%x dev=%.3fm/%.2fdeg step=%.3fm/%.2fdeg gyro=%.3fdeg/%.3fs imuhead=%.2fms end=%.2fms graph=%.3fm wit=%.3fm/%.2fdeg\n",
           lo::toSec(r.t_ref), lo::toString(r.state),
           lo::toString(r.verdict), lo::toString(r.reason), r.num_registration, r.inlier_ratio,
           r.residual_rms, r.iterations_coarse, r.iterations_fine, r.num_degenerate, r.voxel_size,
           r.gate, r.eigenvalues[0], r.factors.size, r.timings.total, r.flags, r.seed_dev_trans,
-          r.seed_dev_rot_deg, r.max_step_trans, r.max_step_rot_deg, r.gyro_dev_deg, r.gyro_dt, r.imu_head_ms, r.scan_end_ms, r.graph_dev_m);
+          r.seed_dev_rot_deg, r.max_step_trans, r.max_step_rot_deg, r.gyro_dev_deg, r.gyro_dt, r.imu_head_ms, r.scan_end_ms, r.graph_dev_m, r.witness_dev_m, r.witness_dev_deg);
       }
       pending.reset();
     };
@@ -458,8 +464,14 @@ int main(int argc, char ** argv)
         for (int j = 0; j < s.n; ++j) {s.q[j] = m.position[j]; s.qd[j] = s.has_velocity ? m.velocity[j] : 0.0;}
       }
       pipeline.addJoints(s);
-    } else if (topic == topic_graph) {
-      pipeline.addGraphOdom(lo_ros::toGraphOdom(deserialize<nav_msgs::msg::Odometry>(bm)));
+    } else if (topic == topic_graph || std::find(a.witnesses.begin(), a.witnesses.end(), topic) !=
+      a.witnesses.end())
+    {
+      const auto g = lo_ros::toGraphOdom(deserialize<nav_msgs::msg::Odometry>(bm));
+      if (topic == topic_graph) {pipeline.addGraphOdom(g);}
+      for (std::size_t i = 0; i < a.witnesses.size(); ++i) {
+        if (a.witnesses[i] == topic) {pipeline.addWitness(static_cast<int>(i), g);}
+      }
     } else if (topic == a.requests_from) {
       const auto m = deserialize<nav_msgs::msg::Odometry>(bm);
       pipeline.addNodeRequest(lo_ros::toNs(m.header.stamp));

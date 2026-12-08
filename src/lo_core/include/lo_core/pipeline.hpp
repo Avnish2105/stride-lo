@@ -84,6 +84,9 @@ public:
   void addImu(const ImuSample & s, TimeNs arrival);
   void addJoints(const JointSample & s);
   void addGraphOdom(const GraphOdomSample & s);
+  /// Feedback source `source` (0 .. witness.count-1): pose + twist of the base, like graph
+  /// odometry. Only compared with LO's step (Σ inflation); never used in the registration.
+  void addWitness(int source, const GraphOdomSample & s);
   void addNodeRequest(TimeNs t);
   void addPtpOffset(TimeNs t, double offset_s);
 
@@ -139,7 +142,8 @@ private:
     bool imu_usable, bool recovering, std::uint32_t scan_flags);
   void finishInit(TimeNs t_ref, const SE3 & T_current);
   void startChain(TimeNs t_ref);
-  void updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult & seed);
+  void updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult & seed,
+    const DegeneracyInfo & deg);
   void updateBias(const SE3 & T, TimeNs t_ref, bool imu_usable);
   void maybeInsert(const SE3 & T, TimeNs t_ref, Verdict v, int num_degenerate);
   double effectiveGate() const;
@@ -161,6 +165,7 @@ private:
   ImuBuffer imu_;
   TimeRing<JointSample> joints_;
   GraphOdomBuffer graph_;
+  std::vector<GraphOdomBuffer> witnesses_;
   SelfFilter self_;
   Preprocessor pre_;
   Cloud cloud_;
@@ -195,6 +200,7 @@ private:
   bool has_gate_anchor_{false};
   TimeNs gate_anchor_t_{0};
   SE3 gate_anchor_T_;
+  Mat3 gate_unobs_{Mat3::Zero()};  ///< sum of n n^T, degenerate translation directions in the window
   bool init_map_built_{false};
   bool warm_init_{false};        ///< next INIT is a warm restart (DECISIONS D3)
   SE3 T_init_first_;             ///< pose the cold-INIT map was built at

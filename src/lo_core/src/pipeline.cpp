@@ -32,6 +32,8 @@ Pipeline::Pipeline(
   imu_(cfg),
   joints_(static_cast<std::size_t>(cfg.limits.joint_buffer)),
   graph_(cfg),
+  witnesses_(static_cast<std::size_t>(cfg.witness.count),
+    GraphOdomBuffer(static_cast<std::size_t>(cfg.limits.witness_buffer), cfg.witness.timeout)),
   self_(cfg, ext, std::move(kinematics)),
   pre_(cfg),
   cloud_(static_cast<std::size_t>(cfg.limits.max_registration_points)),
@@ -76,6 +78,15 @@ void Pipeline::addJoints(const JointSample & s)
 void Pipeline::addGraphOdom(const GraphOdomSample & s)
 {
   if (!graph_.push(s)) {++diag_.graph_rejected;}
+}
+
+void Pipeline::addWitness(int source, const GraphOdomSample & s)
+{
+  if (source < 0 || source >= static_cast<int>(witnesses_.size()) ||
+    !witnesses_[static_cast<std::size_t>(source)].push(s))
+  {
+    ++diag_.graph_rejected;
+  }
 }
 
 void Pipeline::addNodeRequest(TimeNs t) {emitter_.addRequest(t);}
@@ -581,19 +592,40 @@ void Pipeline::handleTracking(
   // seed is gated (the gate trusts LO when the two disagree). One of them is wrong and STRIDE
   // cannot tell which: cover the difference (DECISIONS I49; GrandTour: single scans 50-250 mm
   // off while GT and the robot estimator agreed). Translation only, only ever inflates.
+  // Generalised to rotation and to optional witness sources (DECISIONS I55): the largest
+  // difference over all sources above its floor is covered.
   bool graph_inflated = false;
-  if (has_prev_ && !graph_.empty()) {
-    SE3 Ga, Gb;
-    if (graph_.poseAt(t_prev_, Ga) && graph_.poseAt(t_ref, Gb)) {
-      const SE3 d_graph = T_lidar_base_ * (Ga.inverse() * Gb) * T_lidar_base_.inverse();
-      const double e = ((T_prev_.inverse() * T).translation() - d_graph.translation()).norm();
-      res_.graph_dev_m = e;
-      if (cfg_.cov.graph_check_min > 0.0 && e > cfg_.cov.graph_check_min) {
-        graph_inflated = true;
-        const double st = cfg_.cov.graph_check_scale * e;
-        cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
-      }
+  if (has_prev_) {
+    const SE3 d_lo = T_prev_.inverse() * T;
+    double cover_t = 0.0, cover_r = 0.0;
+    const double rot_min = cfg_.cov.graph_check_rot_min_deg * kDegToRad;
+    auto compare = [&](const GraphOdomBuffer & buf, bool use_rot, bool use_trans, bool is_graph) {
+        SE3 Ga, Gb;
+        if (buf.empty() || !buf.poseAt(t_prev_, Ga) || !buf.poseAt(t_ref, Gb)) {return;}
+        const SE3 d_w = T_lidar_base_ * (Ga.inverse() * Gb) * T_lidar_base_.inverse();
+        const double et = (d_lo.translation() - d_w.translation()).norm();
+        const double er = angleOf(d_lo.so3().inverse() * d_w.so3());
+        if (is_graph) {res_.graph_dev_m = et;}
+        if (use_trans) {res_.witness_dev_m = std::max(res_.witness_dev_m, et);}
+        if (use_rot) {res_.witness_dev_deg = std::max(res_.witness_dev_deg, er * kRadToDeg);}
+        if (use_trans && cfg_.cov.graph_check_min > 0.0 && et > cfg_.cov.graph_check_min) {
+          cover_t = std::max(cover_t, et);
+        }
+        if (use_rot && rot_min > 0.0 && er > rot_min) {cover_r = std::max(cover_r, er);}
+      };
+    compare(graph_, true, true, true);
+    for (std::size_t i = 0; i < witnesses_.size(); ++i) {
+      compare(witnesses_[i], cfg_.witness.use_rot[i] != 0.0, cfg_.witness.use_trans[i] != 0.0, false);
     }
+    if (cover_t > 0.0) {
+      const double st = cfg_.cov.graph_check_scale * cover_t;
+      cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+    }
+    if (cover_r > 0.0) {
+      const double sr = cfg_.cov.graph_check_scale * cover_r;
+      cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+    }
+    graph_inflated = cover_t > 0.0 || cover_r > 0.0;
   }
 
   // Long map (I53, opt-in): may move T by a checked, rate-limited correction. Only a clean
@@ -637,7 +669,7 @@ void Pipeline::handleTracking(
   res_.timings.emit = msSince(t0);
 
   // bookkeeping
-  updateMotionModels(T, t_ref, seed);
+  updateMotionModels(T, t_ref, seed, a.degeneracy);
   residuals_.push(a.residual_rms);
   updateBias(T, t_ref, imu_usable);
   if (long_map_.enabled()) {
@@ -663,7 +695,8 @@ void Pipeline::handleTracking(
   sm_.onVerdict(v.verdict, t_ref);
 }
 
-void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult & seed)
+void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult & seed,
+  const DegeneracyInfo & deg)
 {
   if (!has_prev_) {return;}
   const SE3 d = T_prev_.inverse() * T;
@@ -681,6 +714,20 @@ void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult 
     gate_anchor_t_ = t_prev_;
     gate_anchor_T_ = T_prev_;
     has_gate_anchor_ = true;
+    gate_unobs_.setZero();
+  }
+  if (cfg_.seed.graph_gate_observable && deg.num_degenerate > 0) {
+    // degenerate directions with a translation share, in the window's anchor LiDAR frame
+    std::array<Vec6, 3> dirs;
+    const int n = degenerateDirections(deg, dirs);
+    const Mat3 R_ak = (gate_anchor_T_.so3().inverse() * T.so3()).matrix();
+    for (int i = 0; i < n; ++i) {
+      const Vec3 dt = dirs[static_cast<std::size_t>(i)].tail<3>();
+      if (dt.norm() > 0.5) {
+        const Vec3 u = R_ak * dt.normalized();
+        gate_unobs_ += u * u.transpose();
+      }
+    }
   }
   const double gdt = toSec(t_ref - gate_anchor_t_);
   if (gdt >= kGateBaseline) {
@@ -688,8 +735,20 @@ void Pipeline::updateMotionModels(const SE3 & T, TimeNs t_ref, const SeedResult 
     lo_vel_.g0 = gate_anchor_t_;
     lo_vel_.g1 = t_ref;
     lo_vel_.g_disp = (gate_anchor_T_.inverse() * T).translation();
+    lo_vel_.g_proj.setIdentity();
+    if (cfg_.seed.graph_gate_observable && gate_unobs_.trace() > 0.0) {
+      // drop every direction that was degenerate in any scan of the window
+      const Eigen::SelfAdjointEigenSolver<Mat3> es(gate_unobs_);
+      for (int k = 0; k < 3; ++k) {
+        if (es.eigenvalues()(k) > 0.5) {
+          const Vec3 e = es.eigenvectors().col(k);
+          lo_vel_.g_proj -= e * e.transpose();
+        }
+      }
+    }
     gate_anchor_t_ = t_ref;
     gate_anchor_T_ = T;
+    gate_unobs_.setZero();
   }
   const double dt = toSec(t_ref - vel_anchor_t_);
   if (dt < kVelBaseline) {return;}

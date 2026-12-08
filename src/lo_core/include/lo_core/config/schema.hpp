@@ -36,6 +36,11 @@ void visitParams(Config & c, Visitor & v)
   v.integer("limits.imu_buffer", c.limits.imu_buffer, 64, 100000, "IMU ring size");
   v.integer("limits.joint_buffer", c.limits.joint_buffer, 16, 100000, "Joint state ring size");
   v.integer("limits.graph_buffer", c.limits.graph_buffer, 16, 100000, "Graph odometry ring size");
+  v.integer("limits.witness_buffer", c.limits.witness_buffer, 16, 100000, "Ring size per witness source");
+  v.integer("witness.count", c.witness.count, 0, 4, "Witness sources in use (feedback: legs, VIO, ...)");
+  v.vector("witness.use_rot", c.witness.use_rot, 4, "Per witness source: compare rotation (0/1)");
+  v.vector("witness.use_trans", c.witness.use_trans, 4, "Per witness source: compare translation (0/1)");
+  v.number("witness.timeout", c.witness.timeout, 0.0, 10.0, "Max witness sample age [s]");
   v.integer("limits.request_buffer", c.limits.request_buffer, 4, 10000, "Pending node requests");
   v.integer("limits.frame_records", c.limits.frame_records, 2, 16,
     "Accepted scans kept to answer node requests that arrive after their scan");
@@ -101,6 +106,8 @@ void visitParams(Config & c, Visitor & v)
     "Graph LiDAR velocity vs LO velocity: larger deviation gates the graph out [m/s]");
   v.number("seed.graph_holdoff", c.seed.graph_holdoff, 0.0, 60.0,
     "Graph ignored this long after failing the gate [s]");
+  v.boolean("seed.graph_gate_observable", c.seed.graph_gate_observable,
+    "Graph gate compares only translation directions LO observed in its window");
 
   // ---- S1 ----
   v.boolean("self_filter.enabled", c.self_filter.enabled, "Leg/body self-filter");
@@ -199,6 +206,8 @@ void visitParams(Config & c, Visitor & v)
     "LO vs graph-odometry step difference above which translation sigma is inflated (0 = off) [m]");
   v.number("cov.graph_check_scale", c.cov.graph_check_scale, 0.0, 100.0,
     "Translation sigma added per metre of LO vs graph step difference");
+  v.number("cov.graph_check_rot_min_deg", c.cov.graph_check_rot_min_deg, 0.0, 180.0,
+    "LO vs graph/witness rotation difference above which rotation sigma is inflated (0 = off) [deg]");
   v.number("cov.gap_trans_per_s", c.cov.gap_trans_per_s, 0.0, 100.0,
     "Gap / after-recovery factors: + translation 1 sigma per second of factor interval [m/s]");
   v.number("cov.gap_rot_deg_per_s", c.cov.gap_rot_deg_per_s, 0.0, 1000.0,

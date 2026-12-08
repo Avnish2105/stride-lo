@@ -59,6 +59,7 @@ private:
   {
     std::string topic_lidar, topic_imu, topic_joints, topic_graph_odom, topic_node_request,
       topic_ptp_offset;
+    std::vector<std::string> topic_witnesses;   ///< feedback sources, index = witness source
     std::string frame_base, frame_lidar, frame_imu, frame_odom;
     bool sensor_reliable{true};
     double extrinsics_timeout{10.0};
@@ -119,6 +120,8 @@ private:
   std::unique_ptr<lo::SpscQueue<ImuItem>> imu_q_;
   std::unique_ptr<lo::SpscQueue<lo::JointSample>> joint_q_;
   std::unique_ptr<lo::SpscQueue<lo::GraphOdomSample>> graph_q_;
+  struct WitnessItem {int source{0}; lo::GraphOdomSample s;};
+  std::unique_ptr<lo::SpscQueue<WitnessItem>> witness_q_;
   std::unique_ptr<lo::SpscQueue<lo::TimeNs>> request_q_;
   std::unique_ptr<lo::SpscQueue<PtpItem>> ptp_q_;
   std::mutex scan_mtx_;
@@ -153,6 +156,7 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr graph_sub_;
+  std::vector<rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr> witness_subs_;
   rclcpp::Subscription<lo_msgs::msg::NodeRequest>::SharedPtr request_sub_;
   rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr ptp_sub_;
   rclcpp::TimerBase::SharedPtr watchdog_timer_;

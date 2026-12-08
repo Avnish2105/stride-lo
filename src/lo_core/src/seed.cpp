@@ -57,6 +57,7 @@ SeedModel::SeedModel(const Config & cfg, const Extrinsics & ext)
   v_max_(cfg.integrity.v_max),
   w_max_(cfg.integrity.w_max),
   max_dev_(cfg.seed.graph_max_dev),
+  gate_observable_(cfg.seed.graph_gate_observable),
   holdoff_(fromSec(cfg.seed.graph_holdoff))
 {
 }
@@ -83,7 +84,8 @@ bool SeedModel::graphMotion(TimeNs t_prev, TimeNs t_ref, const GraphOdomBuffer &
     graph.poseAt(lo_vel.g1, Pb))
   {
     const SE3 d_win = T_lidar_base_ * (Pa.inverse() * Pb) * T_base_lidar_;
-    const Vec3 dv = (d_win.translation() - lo_vel.g_disp) / toSec(lo_vel.g1 - lo_vel.g0);
+    Vec3 dv = (d_win.translation() - lo_vel.g_disp) / toSec(lo_vel.g1 - lo_vel.g0);
+    if (gate_observable_) {dv = lo_vel.g_proj * dv;}
     ok = dv.allFinite() && dv.norm() <= max_dev_;
   }
   if (!ok) {gated_until_ = t_ref + holdoff_;}

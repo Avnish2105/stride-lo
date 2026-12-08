@@ -11,6 +11,8 @@ stride_lo:
       graph_odom: ""                    # nav_msgs/Odometry of the graph: translation seed
       node_request: ""                  # lo_msgs/NodeRequest: set with emit.mode: request
       ptp_offset: ""                    # std_msgs/Float64 from a PTP monitor [s]
+      # witnesses: [/leg_odom, /vio/odom]  # optional feedback (nav_msgs/Odometry), with
+      #                                    # witness.count = number of entries (DECISIONS I55)
     frames:
       base: base_link
       lidar: livox_frame

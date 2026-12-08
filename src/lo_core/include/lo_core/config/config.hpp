@@ -30,7 +30,20 @@ struct Config
     int long_map_capacity = 400000;        ///< long-map voxels (allocated only if enabled)
     int long_map_submaps = 64;             ///< long-map submap records (ring)
     int long_map_reg_points = 4000;        ///< points used by the long-map registration
+    int witness_buffer = 512;              ///< samples per witness source
   } limits;
+
+  /// Optional feedback sources ("witnesses", DECISIONS I55): other estimates of the body motion
+  /// (leg odometry, camera SLAM / VIO, wheel odometry, ...), each a pose + twist stream like graph
+  /// odometry. They never enter the registration cost; a witness that disagrees with LO's step
+  /// over a scan beyond cov.graph_check_min / graph_check_rot_min_deg widens that scan's Σ.
+  struct Witness
+  {
+    int count = 0;                                   ///< sources in use (0..4)
+    std::vector<double> use_rot{1.0, 1.0, 1.0, 1.0};   ///< per source: compare rotation (0/1)
+    std::vector<double> use_trans{1.0, 1.0, 1.0, 1.0}; ///< per source: compare translation (0/1)
+    double timeout = 0.5;                            ///< samples older than this are not used [s]
+  } witness;
 
   struct Threads
   {
@@ -126,6 +139,10 @@ struct Config
     /// match LO's own displacement over its last >= 0.4 s window, as a mean velocity [m/s] ...
     double graph_max_dev = 0.15;
     double graph_holdoff = 2.0;            ///< ... else it is ignored for this long [s]
+    /// Compare only along translation directions LO observed in that window (DECISIONS I54).
+    /// Along a degenerate direction LO's "velocity" is its own seed fed back, so comparing it
+    /// gated the graph out exactly when it was the only information (SBB-1 platform slide).
+    bool graph_gate_observable = false;
   } seed;
 
   struct Gicp
@@ -208,6 +225,10 @@ struct Config
     /// applied even while the graph seed is gated. 0 = off.
     double graph_check_min = 0.0;
     double graph_check_scale = 1.0;
+    /// Rotation counterpart of graph_check_min [deg] (DECISIONS I55; 0 = off): rotation sigma
+    /// += graph_check_scale * the angle difference. Applies to graph odometry and to every
+    /// witness source; only ever inflates.
+    double graph_check_rot_min_deg = 0.0;
     /// Factors that span rejected scans or follow a recovery: + (q * (t_j - t_i))^2 per axis.
     double gap_trans_per_s = 0.0;           ///< [m/s]
     double gap_rot_deg_per_s = 0.0;         ///< [deg/s]
