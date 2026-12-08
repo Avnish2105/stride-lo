@@ -48,9 +48,9 @@ stride_lo:
       gap_trans_per_s: 0.5              # gap / after-recovery factors grow with the interval
       gap_rot_deg_per_s: 5.0
       degenerate_leak: 0.05             # SBB-1: 1.3 m along a misestimated degenerate axis
-      graph_check_min: 0.06             # I49: LO step vs robot-estimator step > 6 cm -> translation σ += the
-                                        # difference. Good factors: p99 5 cm, p99.9 10 cm; the translation false
-                                        # accepts were 5-25 cm. FA 11 -> 5, availability / LOSTs unchanged.
+      # graph_check_min: I49 tuned 0.06 m here (FA 11 -> 5). Since I60 the lo_core default 0.04 m /
+      # 0.4 deg applies: it is the floor the 1 km map + re-solve passed the 31-mission gate with
+      # (LIO_REPORT §8), and it also triggers the moving-object re-solve (I57).
     integrity:
       gyro_rot_max_deg: 0.8             # was 3. Since I48 the check runs on every scan: LO-vs-gyro p99 on good
                                         # scans 0.24-0.69 deg, the last rotation outliers 0.82-0.83 deg.

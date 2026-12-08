@@ -69,6 +69,16 @@ MRun run(const Scenario & sc, const Config & cfg, WitnessFeed * feed)
   return r;
 }
 
+/// The pre-I60 behaviour: no consistency floors, no re-solve (the plain-LiDAR reference).
+Config plainConfig(const Scenario & sc)
+{
+  Config c = syntheticConfig(sc, true);
+  c.witness.resolve = false;
+  c.cov.graph_check_min = 0.0;
+  c.cov.graph_check_rot_min_deg = 0.0;
+  return c;
+}
+
 Config witnessConfig(const Scenario & sc, bool resolve)
 {
   Config c = syntheticConfig(sc, true);
@@ -108,7 +118,7 @@ TEST(MovingObjectSim, DepartingTrainIsRemoved)
 {
   for (const char * name : {"departing_train", "walking_train"}) {
     const Scenario sc = makeScenario(name, 1);
-    const MRun plain = run(sc, syntheticConfig(sc, true), nullptr);
+    const MRun plain = run(sc, plainConfig(sc), nullptr);
     WitnessFeed f1{sc};
     const MRun widen = run(sc, witnessConfig(sc, false), &f1);
     WitnessFeed f2{sc};
@@ -129,7 +139,7 @@ TEST(MovingObjectSim, DepartingTrainIsRemoved)
 TEST(MovingObjectSim, LyingWitnessNeverProducesATightWrongFactor)
 {
   const Scenario sc = makeScenario("room", 1);
-  const MRun off = run(sc, syntheticConfig(sc, true), nullptr);
+  const MRun off = run(sc, plainConfig(sc), nullptr);
   print("room, no witness", off);
   for (const bool broken : {false, true}) {
     WitnessFeed feed{sc, Vec3(0.8, 0.0, 0.0), broken};   // 8 cm per 0.1 s
@@ -144,7 +154,7 @@ TEST(MovingObjectSim, LyingWitnessNeverProducesATightWrongFactor)
 TEST(MovingObjectSim, TruthfulWitnessInAStaticSceneChangesNothing)
 {
   const Scenario sc = makeScenario("room", 1);
-  const MRun off = run(sc, syntheticConfig(sc, true), nullptr);
+  const MRun off = run(sc, plainConfig(sc), nullptr);
   WitnessFeed feed{sc};
   const MRun on = run(sc, witnessConfig(sc, true), &feed);
   print("room, truthful witness + re-solve", on);

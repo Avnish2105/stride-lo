@@ -298,12 +298,13 @@ scripts/check_flag_off.sh run new install && scripts/check_flag_off.sh compare b
 `missions31` = `long_map_report.py`'s `clean_missions()` (three_hat.json GT < 5 mm, without ICE-1).
 
 ## 8. Persistent 1 km map + moving-object re-solve (opt-in; session of 2026-12-08, branch `feat/persistent-map`)
-New keys, all default **off** (flag-off output bit-identical, SBB-1 hash `29ce934eb52b1305`):
+New keys, added default **off** (flag-off output bit-identical, SBB-1 hash `29ce934eb52b1305`) and
+switched **on** by default afterwards (DECISIONS I60; flag-on GrandTour output = run `pm8`):
 `seed.graph_gate_observable` (I54), `witness.*` + I55 floors (`cov.graph_check_min` 0.04,
 `cov.graph_check_rot_min_deg` 0.4), `map.persistent` (I56), `witness.resolve` (I57). §1–§7 are
 unchanged.
 
-**Result: the acceptance gate passes.** Defaults are still off; switching them on is the owner's call.
+**Result: the acceptance gate passes.** On the owner's request the configuration is now the default (I60).
 
 ### 8.1 Gate (31 clean-GT missions, run `pm8`: hybrid persistent map + I54 + I55 + I57)
 | item | required | result | |
@@ -352,5 +353,9 @@ PIL-1 0.599 / 0.154 / 0.131 / 0.156, KAEB-1 0.362 / 0.387 / 0.378 / 0.129, HIL-1
 
 ### 8.4 Reproduce
 ```bash
+# as run (before I60); since I60 these are the defaults, so any --set that leaves them unchanged gives the same output
 benchmarks/grandtour/run_stride_variant.sh pm8 - 3 "map.persistent=true;seed.graph_gate_observable=true;cov.graph_check_min=0.04;cov.graph_check_rot_min_deg=0.4;witness.resolve=true;limits.map_fine_capacity=1500000;limits.map_coarse_capacity=300000" $(cat data/grandtour/lio/missions31.txt)
+python3 benchmarks/grandtour/long_map_report.py cmp data/grandtour/lio/cmp_pm8 stride_lmbase stride_pm7 stride_pm8
+ros2 run lo_tools benchmark.py data/grandtour/lio/cmp_pm8
+python3 benchmarks/grandtour/paired.py data/grandtour/lio/cmp_pm8 stride_pm8 fastlio2
 ```

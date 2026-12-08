@@ -61,9 +61,19 @@ bool samePoses(const WRun & a, const WRun & b)
   return true;
 }
 
-Config witnessConfig(const Scenario & sc)
+/// Widening only (I55): the re-solve (I57, on by default) has its own test.
+Config plainConfig(const Scenario & sc)
 {
   Config c = syntheticConfig(sc, true);
+  c.witness.resolve = false;
+  c.cov.graph_check_min = 0.0;
+  c.cov.graph_check_rot_min_deg = 0.0;
+  return c;
+}
+
+Config witnessConfig(const Scenario & sc)
+{
+  Config c = plainConfig(sc);
   c.witness.count = 1;
   c.cov.graph_check_min = 0.04;
   c.cov.graph_check_rot_min_deg = 0.4;
@@ -75,7 +85,7 @@ Config witnessConfig(const Scenario & sc)
 TEST(WitnessSim, NoSamplesIsBitIdentical)
 {
   const Scenario sc = makeScenario("room", 1);
-  const WRun a = run(sc, syntheticConfig(sc, true), nullptr);
+  const WRun a = run(sc, syntheticConfig(sc, true), nullptr);   // defaults
   Config c = syntheticConfig(sc, true);
   c.witness.count = 2;   // sources configured, nothing received
   const WRun b = run(sc, c, nullptr);
@@ -87,7 +97,7 @@ TEST(WitnessSim, NoSamplesIsBitIdentical)
 TEST(WitnessSim, TruthfulWitnessRarelyInflates)
 {
   const Scenario sc = makeScenario("room", 1);
-  const WRun off = run(sc, syntheticConfig(sc, true), nullptr);
+  const WRun off = run(sc, plainConfig(sc), nullptr);
   WitnessFeed feed{sc};
   const WRun on = run(sc, witnessConfig(sc), &feed);
   EXPECT_TRUE(samePoses(off, on)) << "a witness must never change the registration";
@@ -102,7 +112,7 @@ TEST(WitnessSim, TruthfulWitnessRarelyInflates)
 TEST(WitnessSim, LyingWitnessWidensButNeverMovesThePose)
 {
   const Scenario sc = makeScenario("room", 1);
-  const WRun off = run(sc, syntheticConfig(sc, true), nullptr);
+  const WRun off = run(sc, plainConfig(sc), nullptr);
   WitnessFeed feed{sc, Vec3(0.8, 0.0, 0.0)};   // 8 cm per 0.1 s: slipping legs
   const WRun on = run(sc, witnessConfig(sc), &feed);
   EXPECT_TRUE(samePoses(off, on)) << "a witness must never change the registration";
