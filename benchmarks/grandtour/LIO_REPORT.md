@@ -359,3 +359,155 @@ python3 benchmarks/grandtour/long_map_report.py cmp data/grandtour/lio/cmp_pm8 s
 ros2 run lo_tools benchmark.py data/grandtour/lio/cmp_pm8
 python3 benchmarks/grandtour/paired.py data/grandtour/lio/cmp_pm8 stride_pm8 fastlio2
 ```
+
+## 9. Where STRIDE trails FAST-LIO2, and why (analysis, 2026-12-08; run `pm8` = current defaults)
+
+Tier C (raw trajectory, rigid ATE) against FAST-LIO2 on the 31 clean-GT missions. Analysis code:
+`benchmarks/grandtour/loss_dive.py`; outputs in `data/grandtour/lio/acc/`. Explainer artifact:
+`data/accuracy_explainer/` (built by `build.py`).
+
+### 9.1 Sorting the 31 missions
+
+| kind | missions | note |
+|---|---|---|
+| STRIDE loses (> 10 %) | KAEB-1 2.9×, SBB-1 2.6×, KAEB-3 1.6×, ETH-1, HEAP-1, SNOW-3 1.25×, HIL-1 1.2× | the real losses (9.2) |
+| tie (±10 %) | ALB-2, ALB-3, ARC-4, ARC-5, GRI-1, CYN-1 | 5 of 6 with error vectors correlated ≥ 0.93 between the methods: shared reference drift (ALB-3: both 0.908 m, vectors differ by 3 cm) |
+| scoring artifact | LEICA-2 (chain stitched at identity: 10.6 m published, 0.571 m debug odometry = FAST-LIO2), ETH-3 (same, 0.083 vs 0.065), SBB-2 (FAST-LIO2 coverage 0.21) | |
+| FAST-LIO2 diverged | ARC-2, ARC-3, SPX-1, SPX-2 | |
+| STRIDE wins | 11 missions | |
+
+Locally STRIDE is better almost everywhere: median 10 s drift lower on 30 of 31 missions; common-interval
+error 10.6 vs 11.3 mm at 0.1 s, 16.7 vs 52.6 mm at 1 s. FAST-LIO2 wins only past about a minute.
+
+### 9.2 Causes of the 7 real losses
+
+- **A. Distance scale excess.** Length of 10 s displacements vs GT: median STRIDE +0.22 %, FAST-LIO2 +0.19 %
+  (26 missions); STRIDE's excess is positive on 21 of 26 and largest where it loses (KAEB-1 +0.96 vs +0.19,
+  KAEB-3 +0.68 vs +0.27, HIL-1 +0.43 vs +0.20). Dividing each step by (1 + excess) post hoc: KAEB-1
+  0.372 → 0.233 (F 0.129), ETH-1 0.125 → 0.103 (F 0.100), HEAP-1 0.078 → 0.061 (F 0.058), SNOW-3 0.066 →
+  0.045 (F 0.053), KAEB-3 0.373 → 0.315 (F 0.236). Not the cause (KAEB-1 replays, scale stays +0.89..+0.96 %):
+  deskew off, LiDAR time offset ±10 ms, finer voxels (+0.99 %), no correspondence freeze (+0.99 %).
+  **Lead: point-covariance flatness.** `knn.k` 20 → +1.38 % (ATE 0.522); `knn.plane_eps` 0.01 / 0.05 / 0.2 →
+  +0.75 / +0.64 / +0.55 % (ATE 0.261 / 0.193 / 0.151; FAST-LIO2 0.129), availability 0.916 / 0.927 / 0.934 vs
+  0.896, false accepts 0, mean NEES 1.17 / 0.79 / 0.69 vs 2.23. KAEB-1 only: needs the 31-mission gate.
+- **B. Seed fallback in a degenerate corridor (SBB-1).** At 173.8 s the robot estimator (`/bridge/odom`)
+  jumped ~1 m; the seed gate rejected it and STRIDE seeded translation from its own last velocity while the
+  robot slowed to a stop on the platform (along-track degenerate). STRIDE moved 0.68 m backwards while GT moved
+  0.43 m forward (174.0–175.5 s); the along-platform error flips +0.78 → −0.82 m, most of SBB-1's 0.64 m ATE.
+  Σ was honest: σ 1.9–2.9 m along that axis on most factors, translation NEES ≤ 0.8. The seed itself is not
+  the drift source at 1 s (correlation of along-track errors with the seed's 0.08).
+- **C. Heading random walk on a few missions.** Per-factor yaw error zero-mean, 0.07–0.15° RMS, no yaw scale
+  bias; it walks 2.4–3.8° per mission. Clear cost only on KAEB-1 (120 s: 0.64° vs 0.30°) and on slopes
+  (HIL-1 53 s +1.68° vs −0.35° at 10.8° tilt; CYN-1 11–12°).
+- **D. Structural.** A chain of relative factors keeps every step error; FAST-LIO2's (larger) step errors are
+  pulled back by its map and IMU state and cancel. The gyro alone is not the reason: Livox gyro integration
+  with the start-standstill bias drifts 1–140° over 30–240 s windows (`gyro_heading.json`), far worse than
+  either method.
+
+### 9.3 Next steps (ranked)
+
+1. Gate `knn.plane_eps` (0.01 / 0.05 / 0.2) on the 31 missions: accuracy, false accepts, NEES, 0.1 s error.
+2. In seed fallback along degenerate directions, decay the LO-velocity seed (seed only; Σ unchanged).
+3. Report the fused result (`lo_lio_example` / GTSAM with legs) next to tier C.
+4. Heading slips at 8–12° tilt (KAEB-1, HIL-1, CYN-1).
+
+## 10. Fixes reviewed: per case, per environment, from other projects (2026-12-09; analysis only, nothing run)
+Three research agents (per case, surroundings, other LiDAR projects) and three critics, one per report;
+artifact https://claude.ai/artifact/5CJ25yXtAEvTELtq1trj9H (source `data/accuracy_fixes/`).
+
+### 10.1 Corrections to §9
+- **C (heading) is not a loss driver.** No discrete slips: heading is per-scan jitter plus slow drift. KAEB-1
+  120 s yaw drift (frame-free medians): STRIDE 0.69°, FAST-LIO2 0.34°, KISS-ICP 0.99° (and KISS still scores
+  0.144 m); after alignment STRIDE's yaw rms is lower than FAST-LIO2's on 6/7 losses. The losses are horizontal.
+- **D is mostly a scoring effect.** STRIDE's median RPE is below FAST-LIO2's at 120 s on 22/22 scoreable
+  missions, losses included; a small consistent along-track bias integrates into rigid ATE on long open paths.
+  Turn rate (ρ −0.58 with the ATE ratio) predicts no RPE ratio at 10–200 s.
+- **A is algorithmic, per scan, and resolution-dependent.** KAEB-1 10 s scale: STRIDE +1.03 %, FAST-LIO2
+  +0.26 %, KISS-ICP +0.30 % at 1 m voxels, +0.59 % at 0.2 m voxels (no normals). Map memory 30 s–1 km changes it
+  < 0.1 %. plane_eps 0.2 removes ~40 % of the surplus, so flat covariances are not the whole story.
+- **B (SBB-1):** the estimator's pose stepped +1.2 m at 174 s and stayed offset while its twist stayed sane
+  (0.25–0.46 m/s). The 376–384 s "revisit" event is the keep-all persistent map pulling the slide back
+  (error (−1.22, −0.88) → (−0.15, −0.26) m, Σ inflated): evidence for I60, not a rule-2 problem.
+- **Mount:** the Mid-360 is upside down on GrandTour's ANYmal (tf + accelerometer z = −9.77): 12–13 % of returns
+  above the horizon, median range 1.5–2.7 m. The voxel rule (0.1·median range) tracks ground distance.
+  GrandTour-specific tuning belongs in `anymal_d_grandtour.yaml`.
+- **Tooling bugs found:** world-frame yaw/vertical analyses of fastlio2/kiss TUMs are wrong (their world frame is
+  the upside-down first sensor frame); scans.csv `inserted`, `raw_t`, `applied_t` are 0 on every scan; the fault
+  suite ignores bag `--set` overrides.
+
+### 10.2 Fixes (verdict after critique)
+| # | Fix | Verdict |
+|---|---|---|
+| F1 | global `knn.plane_eps` 0.05/0.2 (KAEB-1: ATE 0.372 → 0.151, 0.1 s 19.5 → 7.1 mm, FA 0) | keep with fix: screen counter-bias and structured missions; gate on per-direction NEES p95, 30 s yaw p99, fault suite |
+| F2 | SBB-1 seed: jump = pose step disagreeing with twist (≥ 0.5 m/s); twist-seed during hold-off / seed-only re-base; decayed, σ-growing fallback in unseen axes | keep with fix; I55/I57 keep raw poses; judge on local error (oracle still 0.40 vs F 0.25) |
+| F3 | probes for the remaining bias: `map.insert_dist`, fixed 0.3 m voxel, ε 1.0, `max_pts_voxel`; then a continuous voxel law | needs experiment |
+| F4 | lower `degeneracy.lambda_min` (KISS tracked the platform) | needs experiment, fault cases decide |
+| F5 | per-point ε from λ3/λ2 + λ2 floor | only if F1 hurts structured missions |
+| F6 | tooling: frame-free yaw, local-window error, scan-log columns, fault-suite override | keep, do first |
+| F7 | κ re-tune on per-direction NEES p95 | last |
+| F8 | fused backend on the 7 losses | keep |
+Dropped: tighter gyro yaw check, turn-rate trigger, elastic deskew, χ² gate, gyro-basin yaw re-solve, ground cap,
+vegetation weights, LiDAR standstill, straight-run anchoring, GenZ hybrid as corridor fix.
+Deferred to camera/legs (listed only): along-track on platforms (but legs were the worst source on SBB-1),
+standstill, scale on rough ground (mixed), heading above +7°, semantics, rain, movers, sway/slip, loop closure.
+
+### 10.3 Experiment queue (replaces §9.3)
+Q0 tooling → S1 ε 0.2 on ROOT-1, SNOW-1, LEICA-1, ARC-2, SPX-3 → S2 insert_dist 0.3/0.5 → S3 fixed voxel 0.3 →
+S4 attribution probes → S5 `seed.graph_holdoff=0.5` → S6 `degeneracy.lambda_min=0.01` + fault cases → code arms →
+G1 31-mission gate (≤ 2 arms) → G2 κ + fused. Pass criteria in the artifact.
+
+### 10.4 Results of the queue (2026-12-09): F2 + capped F5 on by default
+Tools: `acc_screen.py` (scorer; `screens/<run>.json`), `acc_queue.py` (sequential runner, deletes bags),
+`pm_dashboard.py --plan data/grandtour/lio/acc_plan.json` (port 8766, screen panels + queue),
+`fa_attrib.json` (false accepts attributed to GT glitches on bit-identical reruns). Base `acc0` = pm8
+defaults (bit-identical output hashes). "Debug ATE" = continuous debug odometry; tier-C ATE has a
+chain-restart artifact after LOSTs (ARC-3, PIL-1, LEICA-2 jump to metres), so it was read alongside.
+
+**Screens (8–10 missions each, one knob):**
+
+| Screen | Knob | Result | Verdict |
+|---|---|---|---|
+| S1 | `knn.plane_eps` 0.2 (global) | KAEB-1 0.378 → 0.152; LEICA-1 0.043 → 0.667 (1 LOST), ARC-2 0.1 s +17 %, crowd fault scene 2 FA | rejected as global |
+| S2 | `map.insert_dist` 0.3 / 0.5 | no scale effect | rejected |
+| S3 | fixed voxel 0.3 | scale +1.20 %, LOSTs 1 → 10 | rejected |
+| S4 | ε 1.0 / max_pts 200 / scan normals | ε 1.0 KAEB-1 0.127; others no effect | led to F5 |
+| S5 | `seed.graph_holdoff` 0.5 | SBB-1 0.474, slide 1.24 m | superseded by F2 |
+| S6 | `degeneracy.lambda_min` 0.01 | SBB-1 0.360, PIL-2 worse | rejected |
+| R2 | F2 twist (tw), + decay τ 1 s (twd) | SBB-1 0.439 / 0.335, slide 0.70 / 0.25 m, LOSTs 14 → 2 | twd kept |
+| R2 | F5 gain 3 / 10 (cap 1.0) | KAEB-1 0.194 / 0.158, 8/8 criteria | to gate |
+| R3 | F5 gain 10, cap 0.25 / 0.1 (+F2) | cap 0.1: KAEB-1 0.180, PIL-1 0.086, SPX-2 +1 %, ROOT-1 yaw p99 1.55° (uncapped 3.73°) | cap 0.1 to gate |
+
+**Gates (31 missions vs pm8; F = FAST-LIO2):**
+
+| Arm | LOSTs | geo-mean ATE / F | median debug ATE | worst debug regression | 0.1 s median | 30 s yaw p99 | NEES mean (median) | new FA (STRIDE / GT glitch / unclear) |
+|---|---|---|---|---|---|---|---|---|
+| pm8 (base) | 32 | 1.212× | 0.130 | – | 8.39 mm | 1.41° | 1.00 | – |
+| g_tw (F2) | 14 | 1.187× | 0.135 (SBB-2 +3.7 %) | KAEB-1 +5.5 % | 8.39 | 1.41° | 1.00 | 0 / 1 / 0 |
+| g_ad3 (F2 + F5 g3) | 9 | 1.130× | 0.132 | ETH-3, SPX-2 +12–14 % | 6.99 | 1.59° | 0.78 | 0 / 1 / 0 |
+| g_ad10 (F2 + F5 g10) | 11 | 1.285× (artifacts) | 0.140 | SPX-2 +22 % | 6.68 | 1.49° | 0.76 | 0 / 6 / 0 |
+| **g_ac10 (F2 + F5 g10 cap 0.1)** | **10** | **1.064×** | **0.130** | **none > 10 %** | **5.77** | **1.43°** | **0.63** | **0 / 8 / 1** |
+
+g_ac10 debug ATE (pm8 → g_ac10, F): KAEB-1 0.372 → 0.180 (0.129), SBB-1 0.640 → 0.335 (0.250),
+KAEB-3 0.373 → 0.294 (0.236), HIL-1 0.373 → 0.318 (0.310), ETH-1 0.125 → 0.075 (0.100),
+SNOW-3 0.066 → 0.047 (0.053), HEAP-1 0.078 → 0.073 (0.058), PIL-1 0.129 → 0.086 (0.156),
+PIL-2 0.213 → 0.173, ARC-3 0.287 → 0.212 (its tier-C 7.6 → 9.7 m is the chain artifact). Worst:
+LEICA-2 0.571 → 0.594 (+4 %), ROOT-1 0.584 → 0.597 (+2 %). Wins vs F: 11 → 13 of 27 (tier C),
+14 → 15 (debug). Of the 7 real losses in §9, ETH-1 and SNOW-3 now beat F and HIL-1 is level. Per-direction NEES p95 medians fall in all six directions
+(e.g. tx 0.96 → 0.42): the errors shrank and Σ did not, so the factor is more conservative. Fault
+suite: 0 false accepts, degenerate recall 1.00 (corridor, open field). The p99 timing failure
+(TRIM-1 161 ms) was CPU contention: a solo rerun gave the same output hash and reg p99 16.6 ms
+(base 15.3). The unclear false accept (ARC-1 85.8 s, NEES 49) lies in a window where the robot
+turns 3–5° per 0.1 s and GT and the robot estimator disagree by 0.6°; STRIDE's step equals the
+baseline's to 0.02°. Defaults now: `seed.graph_twist_fallback` true, `seed.fallback_decay_tau` 1,
+`knn.adaptive_gain` 10, `knn.adaptive_max` 0.1 (DECISIONS I61, I62).
+
+Verification of the new defaults: no `--set` reproduces g_ac10's output hashes (KAEB-1, TRIM-1);
+`scripts/test.sh` 116/116. anymal_c sim bags (`bag_suite.py --robot anymal_c`, GT `/sim/raw/odom`; old
+defaults reproduce the I60 check bit-identically): 0 false accepts, NEES 1.86 → 1.35, RPE mean 0.133 →
+0.141 %, median 0.121 → 0.115 %, max 0.68 → 0.54 %; warehouse 0.113 → 0.095, outdoor yard 1 0.125 →
+0.166 (F5 alone; F2 is inert without graph odometry). Do not evaluate these bags against
+`/ground_truth/odom`: it produced 9 "false accepts" on identical output.
+
+Open: G2 κ re-tune is not needed for safety (NEES fell); tightening κ to give the backend more
+information would be a separate, rule-2-sensitive change. Remaining gaps to F: KAEB-3, HIL-1, SBB-1
+(structure / long-horizon, cause D), plus the camera/leg-deferred list in §10.

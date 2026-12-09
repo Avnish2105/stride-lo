@@ -106,7 +106,7 @@ def main():
 
     rpe_t, rpe_r, nseg, seg_t, seg_r = rpe(lo, gt, a.segment, chain_of)
 
-    nees, nees_t, healths, false_accepts, worst = [], [], [], [], []
+    nees, nees_t, nees_dir, healths, false_accepts, worst = [], [], [], [], [], []
     for f in data[a.factor]:
         ti, tj = stamp_ns(f.stamp_i), stamp_ns(f.stamp_j)
         Gi, Gj = gt.at(ti), gt.at(tj)
@@ -121,6 +121,8 @@ def main():
             n, nt = float('inf'), float('inf')
         nees.append(n)
         nees_t.append(nt)
+        dg = np.diag(C)
+        nees_dir.append(xi ** 2 / np.where(dg > 0, dg, np.inf))   # per direction [rx ry rz tx ty tz]
         healths.append(f.health)
         if n > FALSE_ACCEPT_NEES:
             false_accepts.append((ti * 1e-9, tj * 1e-9, n, f.health, f.flags))
@@ -156,6 +158,12 @@ def main():
         'false_accepts': len(false_accepts), 'availability': avail, 'requests': len(req),
         'health_counts': {int(h): healths.count(h) for h in set(healths)},
     }
+    if nees_dir:
+        # 1-D normalised squared error per direction (expected mean 1; chi2(1) p95 = 3.84). A direction
+        # whose p95 is far above 3.84 is overconfident there even when the 6-D mean NEES looks fine.
+        z = np.array(nees_dir)
+        m['nees_dir_mean'] = [float(v) for v in np.mean(z, axis=0)]
+        m['nees_dir_p95'] = [float(v) for v in np.percentile(z, 95, axis=0)]
     if fl:
         m['fastlio_rpe_trans_pct'], m['fastlio_rpe_rot_deg_per_m'] = fl[0], fl[1]
     if a.kappa and nees:

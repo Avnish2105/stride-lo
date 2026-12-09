@@ -77,6 +77,14 @@ int main(int argc, char ** argv)
     }
     const lo::synth::RunOutput out = lo::synth::runScenario(sc, cfg, opt);
     std::printf("%-14s %s\n", n.c_str(), out.metrics.summary().c_str());
+    if (sc.expect_degenerate) {
+      // the fault suite's recall check: >= 90 % of the factors of a degenerate scene must say so
+      int degenerate = 0;
+      for (const auto & f : out.factors) {degenerate += (f.f.num_degenerate > 0) ? 1 : 0;}
+      const int nf = out.metrics.factors;
+      std::printf("               degenerate recall: %d/%d = %.3f (fault suite needs > 0.9)\n", degenerate, nf,
+        nf > 0 ? static_cast<double>(degenerate) / nf : 0.0);
+    }
     const auto & d = out.diagnostics;
     std::printf("               reasons:");
     for (std::size_t r = 1; r < d.reject_reasons.size(); ++r) {

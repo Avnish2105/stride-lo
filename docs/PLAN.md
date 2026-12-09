@@ -43,6 +43,16 @@ decisions/interpretations: [DECISIONS.md](DECISIONS.md).
 
 (numbers per phase: RPE, NEES, availability, timing, false accepts)
 
+- **Accuracy screens → twist seed + shape-adaptive point covariance on by default** (2026-12-09,
+  branch `feat/accuracy-screens`, I61, I62, LIO_REPORT §10.4). 10 one-knob screens, 3 code arms,
+  4 gates on the 31 clean-GT missions. Gate g_ac10 vs pm8: per mission 1.212× → 1.064× FAST-LIO2
+  ATE (13/27 better, was 11), median ATE 0.131 → 0.131 m, 0.1 s error 8.39 → 5.77 mm, 30 s yaw
+  p99 1.41 → 1.43°, LOSTs 32 → 10, KAEB-1 0.372 → 0.180 m, SBB-1 0.640 → 0.335 m, mean NEES
+  (median) 1.00 → 0.63, 0 STRIDE-caused false accepts (8 GT glitch, 1 unclear), fault suite 0
+  false accepts, recall 1.00, laptop p99 unchanged (solo rerun); anymal_c sim bags 0 false accepts,
+  RPE mean 0.133 → 0.141 % (median 0.121 → 0.115), NEES 1.86 → 1.35; 116/116 tests. Rejected: global `plane_eps` 0.2
+  (structured missions, crowd scene), insert distance, fixed voxel, `lambda_min` 0.01.
+
 - **Persistent 1 km map + moving-object re-solve** (2026-12-08, branch `feat/persistent-map`,
   I54–I57, LIO_REPORT §8). Opt-in, flag-off bit-identical. 31 clean-GT missions (pm8): 0
   STRIDE-caused false accepts, 0 lost tracks, raw ATE median 0.310 → 0.131 m (FAST-LIO2 0.232),

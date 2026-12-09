@@ -58,6 +58,8 @@ SeedModel::SeedModel(const Config & cfg, const Extrinsics & ext)
   w_max_(cfg.integrity.w_max),
   max_dev_(cfg.seed.graph_max_dev),
   gate_observable_(cfg.seed.graph_gate_observable),
+  twist_fallback_(cfg.seed.graph_twist_fallback),
+  decay_tau_(cfg.seed.fallback_decay_tau),
   holdoff_(fromSec(cfg.seed.graph_holdoff))
 {
 }
@@ -98,6 +100,21 @@ bool SeedModel::graphMotion(TimeNs t_prev, TimeNs t_ref, const GraphOdomBuffer &
   return true;
 }
 
+bool SeedModel::twistMotion(TimeNs t_prev, TimeNs t_ref, const GraphOdomBuffer & graph,
+  const LoVelocity & lo_vel, Vec3 & dt_lidar, Vec3 & v_base_lidar_axes) const
+{
+  Vec3 vb, wb;
+  if (!lo_vel.gate_valid || lo_vel.g1 <= lo_vel.g0 || !graph.twistAt(t_ref, vb, wb)) {return false;}
+  const Vec3 v = T_lidar_base_.so3() * (vb + wb.cross(T_base_lidar_.translation()));
+  if (!v.allFinite() || !wb.allFinite() || vb.norm() > v_max_ || wb.norm() > w_max_) {return false;}
+  Vec3 dv = v - lo_vel.g_disp / toSec(lo_vel.g1 - lo_vel.g0);
+  if (gate_observable_) {dv = lo_vel.g_proj * dv;}
+  if (!dv.allFinite() || dv.norm() > max_dev_) {return false;}
+  dt_lidar = v * toSec(t_ref - t_prev);
+  v_base_lidar_axes = T_lidar_base_.so3() * vb;
+  return true;
+}
+
 SeedResult SeedModel::predict(
   TimeNs t_prev, TimeNs t_ref, const SE3 & T_odom_lidar_prev, const ImuBuffer & imu,
   bool imu_usable, const Vec3 & gyro_bias, const GraphOdomBuffer & graph,
@@ -124,8 +141,24 @@ SeedResult SeedModel::predict(
   Vec3 v_graph = Vec3::Zero();
   if (graphMotion(t_prev, t_ref, graph, lo_vel, dt_lidar, v_graph, r.graph_gated)) {
     r.translation_from_graph = true;
+    last_graph_ok_ = t_ref;
+  } else if (twist_fallback_ && r.graph_gated &&
+    twistMotion(t_prev, t_ref, graph, lo_vel, dt_lidar, v_graph))
+  {
+    // the pose stepped but the velocity is sane: seed from the velocity (I61)
+    r.translation_from_graph = true;
+    r.translation_from_twist = true;
+    last_graph_ok_ = t_ref;
   } else if (lo_vel.valid) {
     dt_lidar = lo_vel.v_lidar * dt;
+    if (decay_tau_ > 0.0 && last_graph_ok_ != kNoHoldoff) {
+      // directions LO did not observe: LO's velocity there is its own seed fed back, so let it
+      // fade instead of integrating it at full strength (SBB-1 platform slide, I61)
+      const double age = std::max(toSec(t_ref - last_graph_ok_), 0.0);
+      const double k = std::exp(-age / decay_tau_);
+      const Mat3 P = lo_vel.g_proj;
+      dt_lidar = (P + k * (Mat3::Identity() - P)) * dt_lidar;
+    }
     r.flags |= flags::SEED_FALLBACK | flags::SEED_NO_GRAPH;
   } else {
     r.flags |= flags::SEED_FALLBACK | flags::SEED_NO_GRAPH | flags::SEED_IDENTITY;

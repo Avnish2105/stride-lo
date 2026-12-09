@@ -11,6 +11,8 @@ namespace lo {
 PointCovariance::PointCovariance(const Config & cfg, const Cloud & cloud)
 : k_(std::clamp(cfg.knn.k, 3, 64)),
   eps_(cfg.knn.plane_eps),
+  gain_(cfg.knn.adaptive_gain),
+  eps_max_(std::max(cfg.knn.adaptive_max, cfg.knn.plane_eps)),
   threads_(cfg.threads.num_threads),
   tree_(cloud, small_gicp::deferred_build)
 {
@@ -51,7 +53,15 @@ void PointCovariance::compute(Cloud & cloud)
         Eigen::SelfAdjointEigenSolver<Mat3> es;
         es.computeDirect(C);
         const Mat3 U = es.eigenvectors();   // ascending eigenvalues: column 0 = normal
-        const Vec3 diag(eps_, 1.0, 1.0);
+        double eps = eps_;
+        if (gain_ > 0.0) {
+          // shape-adaptive (I62): how plane-like is this neighbourhood? l0/l1 ~ 0 for a crisp
+          // plane, -> 1 for a blob or a line; only a plane earns a stiff normal
+          const Vec3 & l = es.eigenvalues();
+          const double r = l(1) > 1e-12 ? std::max(l(0), 0.0) / l(1) : 1.0;
+          eps = std::clamp(gain_ * r, eps_, eps_max_);
+        }
+        const Vec3 diag(eps, 1.0, 1.0);
         cloud.covs[i] = U * diag.asDiagonal() * U.transpose();
         Vec3 nrm = U.col(0);
         if (nrm.dot(cloud.points[i].head<3>()) > 0.0) {nrm = -nrm;}   // face the sensor (origin)
