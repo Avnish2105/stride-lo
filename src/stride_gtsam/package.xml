@@ -11,6 +11,7 @@
 
   <build_depend>stride_core</build_depend>   <!-- CMake: stride_target_flags() -->
   <depend>stride_msgs</depend>
+  <depend>stride_factor</depend>
   <depend>gtsam</depend>
   <depend>rclcpp</depend>
   <depend>geometry_msgs</depend>

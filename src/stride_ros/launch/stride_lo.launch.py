@@ -35,6 +35,9 @@ def _setup(context):
     deskewed = LaunchConfiguration('deskewed').perform(context).lower()
     deskewed = rviz if deskewed in ('', 'auto') else deskewed == 'true'
     respawn = LaunchConfiguration('respawn').perform(context).lower() == 'true'
+    lidar_only = LaunchConfiguration('lidar_only').perform(context).lower() == 'true'
+    twist_bridge = LaunchConfiguration('twist_bridge').perform(context).lower() == 'true'
+    twist_frame = LaunchConfiguration('twist_frame').perform(context)
 
     params = [os.path.join(share, 'config', 'default.yaml')]
     if sensor:
@@ -53,6 +56,8 @@ def _setup(context):
     overrides = {'use_sim_time': use_sim_time, 'debug.publish_deskewed': deskewed}
     if requests:
         overrides.update({'emit.mode': 'request', 'topics.node_request': '/stride_lo/node_request'})
+    if lidar_only:   # no IMU on the robot: constant-velocity deskew and seed (INTEGRATION 2.2)
+        overrides.update({'imu.enabled': False})
     params.append(overrides)
 
     nodes = [Node(package='stride_ros', executable='lo_node', name='stride_lo', output='screen',
@@ -62,6 +67,11 @@ def _setup(context):
         nodes.append(Node(package='stride_ros', executable='lo_supervisor', name='lo_supervisor',
                           output='screen',
                           parameters=[{'node_name': 'stride_lo', 'use_sim_time': use_sim_time}]))
+    if twist_bridge:   # LoFactor -> TwistWithCovarianceStamped for an EKF (INTEGRATION 5.4)
+        nodes.append(Node(package='stride_ros', executable='twist_bridge', name='stride_twist_bridge',
+                          output='screen',
+                          parameters=[{'frame_id': twist_frame, 'use_sim_time': use_sim_time,
+                                       'output_topic': '/stride_lo/twist'}]))
     if rviz:
         try:   # lo_viz lives in stride_sim (no hard dependency: stride_sim depends on stride_ros)
             get_package_share_directory('stride_sim')
@@ -94,5 +104,8 @@ def generate_launch_description():
         # crash respawn (robot). Demos / sims pass false: ros2 launch SIGINTs its nodes on
         # shutdown before it marks itself shutting down, and would respawn lo_node then.
         DeclareLaunchArgument('respawn', default_value='true'),
+        DeclareLaunchArgument('lidar_only', default_value='false'),
+        DeclareLaunchArgument('twist_bridge', default_value='false'),
+        DeclareLaunchArgument('twist_frame', default_value='base_link'),
         OpaqueFunction(function=_setup),
     ])

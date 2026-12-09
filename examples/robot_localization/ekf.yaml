@@ -1,0 +1,35 @@
+# robot_localization ekf_node fed by STRIDE through twist_bridge (docs/INTEGRATION.md 5.4).
+#   ros2 launch stride_ros stride_lo.launch.py twist_bridge:=true twist_frame:=base_link
+#   ros2 run robot_localization ekf_node --ros-args --params-file examples/robot_localization/ekf.yaml
+# STRIDE gives body velocities (all six), your IMU gives angular velocity and orientation, and
+# wheel or leg odometry can be twist1. Not tested against a live robot_localization install.
+ekf_filter_node:
+  ros__parameters:
+    frequency: 50.0
+    two_d_mode: false               # true for a ground robot on flat floors
+    publish_tf: true
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link      # = twist_frame of the bridge
+    world_frame: odom
+
+    # STRIDE twist: stamped at the middle of each factor (~50 ms in the past at 10 Hz), so keep a
+    # short history and let the filter re-apply it in time order.
+    smooth_lagged_data: true
+    history_length: 1.0
+
+    twist0: /stride_lo/twist
+    #            x     y     z     roll  pitch yaw   vx    vy    vz    vroll vpitch vyaw  ax    ay    az
+    twist0_config: [false, false, false, false, false, false,
+                    true,  true,  true,  true,  true,  true,
+                    false, false, false]
+    twist0_queue_size: 10
+    twist0_rejection_threshold: 5.0  # Mahalanobis gate; STRIDE's covariance is NEES-calibrated
+
+    imu0: /imu/data                 # your IMU (not the one STRIDE deskews with, if you can)
+    # roll/pitch from gravity; yaw only if your IMU has a trustworthy magnetometer
+    imu0_config: [false, false, false, true,  true,  false,
+                  false, false, false, true,  true,  true,
+                  false, false, false]
+    imu0_remove_gravitational_acceleration: true
+    imu0_queue_size: 50

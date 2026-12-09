@@ -56,6 +56,7 @@ constexpr std::uint32_t REQUESTED = 1u << 11;
 constexpr std::uint32_t BIAS_UNCALIBRATED = 1u << 12;
 constexpr std::uint32_t OLD_MAP_USED = 1u << 13;   ///< persistent map content > map.ttl old matched (I56)
 constexpr std::uint32_t MOVING_OBJECT_REMOVED = 1u << 14;   ///< witness-guided static re-solve (I57)
+constexpr std::uint32_t LIDAR_ONLY = 1u << 15;   ///< imu.enabled false: no gyro by design (I65)
 /// Flags that inflate the whole factor (health LOW_CONFIDENCE, docs/DECISIONS.md D8).
 constexpr std::uint32_t WHOLE_FACTOR_MASK =
   IMU_MISSING | DESKEW_FALLBACK | SENSOR_BLOCKED | SPANS_GAP | AFTER_RECOVERY | GYRO_GATE_DISABLED;

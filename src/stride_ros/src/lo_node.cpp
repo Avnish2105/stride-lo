@@ -547,7 +547,7 @@ void LoNode::diagnose(diagnostic_updater::DiagnosticStatusWrapper & stat)
   } else if (d.state == stride::HealthState::DEGRADED) {
     stat.summary(DiagnosticStatus::WARN, "DEGRADED: unobservable directions inflated");
   } else {
-    stat.summary(DiagnosticStatus::OK, "TRACKING");
+    stat.summary(DiagnosticStatus::OK, cfg_.imu.enabled ? "TRACKING" : "TRACKING (LiDAR-only)");
   }
   stat.add("state", stride::toString(d.state));
   stat.add("chain_id", d.chain_id);

@@ -11,6 +11,7 @@
 
   <depend>stride_core</depend>
   <depend>stride_msgs</depend>
+  <depend>stride_factor</depend>
   <!-- optional (Livox CustomMsg input); build without it: export STRIDE_WITH_LIVOX=0 -->
   <depend condition="$STRIDE_WITH_LIVOX != 0">livox_ros_driver2</depend>
   <depend>rclcpp</depend>

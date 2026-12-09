@@ -133,6 +133,15 @@ struct Config
     double lost_timeout = 1.0;             ///< no IMU this long -> IMU lost [s]
   } imu;
 
+  /// Declared LiDAR-only operation (imu.enabled false; DECISIONS I65): constant-velocity deskew
+  /// and seed are the design, not a fallback. Factors carry LIDAR_ONLY instead of the IMU-loss
+  /// flags, the map is updated, and Sigma gets these terms instead of the dropout inflation.
+  struct LidarOnly
+  {
+    double sigma_scale = 2.0;              ///< whole-factor variance multiplier (I65)
+    double rot_sigma = 0.01;               ///< + rotation 1 sigma (deskew smear) [rad] (I65)
+  } lidar_only;
+
   struct SelfFilter
   {
     bool enabled = true;

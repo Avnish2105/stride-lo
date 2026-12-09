@@ -67,10 +67,11 @@ private:
 }  // namespace
 
 namespace {
-void expectNoAllocations(const std::string & scenario)
+void expectNoAllocations(const std::string & scenario, bool lidar_only = false)
 {
   const Scenario sc = makeScenario(scenario, 4);
-  const Config cfg = syntheticConfig(sc, true);
+  Config cfg = syntheticConfig(sc, true);
+  cfg.imu.enabled = !lidar_only;
   Simulator sim(sc);
   auto kin = std::make_shared<KinematicModel>(sim.robot().model());
   Pipeline pipeline(cfg, extrinsicsFromConfig(cfg), kin);
@@ -90,4 +91,9 @@ TEST(Allocations, ProcessDoesNotAllocateAfterWarmUp)
 TEST(Allocations, SpinningLidarDoesNotAllocateAfterWarmUp)
 {
   expectNoAllocations("crowd@spinning");
+}
+
+TEST(Allocations, LidarOnlyDoesNotAllocateAfterWarmUp)
+{
+  expectNoAllocations("crowd", true);
 }

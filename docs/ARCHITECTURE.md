@@ -52,9 +52,11 @@ Most of the odd-looking code exists to protect one of these (full list: the hard
                        stride_core ◄──────────────── the product. ROS-free C++17.
                      ┌────┴─────┬───────────────┐
                  stride_synth    stride_ros ◄── stride_msgs ─► stride_gtsam (+GTSAM)
-              (simulator,  (ROS node)              (backend glue, demo graph)
-               fault suite)    │                         │
-                     └────┬────┴──────────┬──────────────┘
+              (simulator,  (ROS node,   ▲                  (backend glue, demo graph)
+               fault suite) twist_bridge)│                         ▲
+                     │         │     stride_factor (Eigen only) ───┘
+                     │         │     (consumer helpers, header-only)
+                     └────┬────┴──────────┐
                        stride_tools         stride_sim (+Gazebo Harmonic)
                (replay, evaluate,     (live synthetic robot rig)
                 suites, launcher)
@@ -66,7 +68,8 @@ Most of the odd-looking code exists to protect one of these (full list: the hard
 | `stride_synth` | plain CMake, no ROS | Mid-360-like ray caster, 13 scenarios, faults, metrics | adding a scenario or a fault test |
 | `stride_msgs` | ROS interfaces | `LoFactor`, `NodeRequest` | changing the contract with the backend (rare, breaking) |
 | `stride_ros` | ROS 2 | lifecycle node, supervisor, params ↔ `Config`, URDF → kinematics, black box, launch, configs | ROS wiring, parameters, a new robot config |
-| `stride_gtsam` | ROS 2 + GTSAM | `toBetweenFactor`, `ChainTracker`, `lo_graph_demo` | how a backend consumes factors |
+| `stride_factor` | Eigen only (header-only) | `fromMsg`, `inFrame`, `betweenError`, `toTwist`, `ChainTracker` | how any estimator (graph, Ceres, EKF) consumes factors |
+| `stride_gtsam` | ROS 2 + GTSAM | `toBetweenFactor`, `lo_graph_demo` | the GTSAM reference consumer |
 | `stride_lio_example` | ROS 2 + GTSAM | example LIO backend: Livox IMU preintegration + STRIDE factors, fixed-lag iSAM2, `lio_offline`, `lio_node` (I51) | fusing STRIDE with an IMU |
 | `stride_tools` | ROS 2 | `lo_replay`, `evaluate.py`, `bag_suite.py`, fault injector, soak, launcher GUI | measuring anything on bags |
 | `stride_sim` | ROS 2 + Gazebo | sensor rig, world generator, `KinematicRig` plugin | live demo / end-to-end runs |

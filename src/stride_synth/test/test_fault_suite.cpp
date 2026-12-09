@@ -12,14 +12,16 @@ using namespace stride::synth;
 
 class FaultSuite : public ::testing::TestWithParam<std::string> {};
 
-TEST_P(FaultSuite, NoFalseAccepts)
+namespace {
+void expectNoFalseAccepts(const std::string & name, bool lidar_only)
 {
-  const Scenario sc = makeScenario(GetParam(), 1);
-  const Config cfg = syntheticConfig(sc, true);
+  const Scenario sc = makeScenario(name, 1);
+  Config cfg = syntheticConfig(sc, true);
+  cfg.imu.enabled = !lidar_only;
   ASSERT_TRUE(validate(cfg).empty());
   RunOptions opt;
   const RunOutput out = runScenario(sc, cfg, opt);
-  std::printf("%-14s %s\n", GetParam().c_str(), out.metrics.summary().c_str());
+  std::printf("%-14s %s\n", name.c_str(), out.metrics.summary().c_str());
   EXPECT_EQ(out.metrics.false_accepts, 0);
   EXPECT_GT(out.metrics.factors, 0);
   if (sc.expect_degenerate) {
@@ -29,6 +31,9 @@ TEST_P(FaultSuite, NoFalseAccepts)
     EXPECT_GT(degenerate, out.metrics.factors * 9 / 10);
   }
 }
+}  // namespace
+
+TEST_P(FaultSuite, NoFalseAccepts) {expectNoFalseAccepts(GetParam(), false);}
 
 INSTANTIATE_TEST_SUITE_P(Design, FaultSuite, ::testing::ValuesIn(faultSuiteNames()));
 
@@ -40,6 +45,11 @@ std::vector<std::string> spinningFaultSuite()
   return names;
 }
 INSTANTIATE_TEST_SUITE_P(Spinning, FaultSuite, ::testing::ValuesIn(spinningFaultSuite()));
+
+// The same faults with no IMU at all (imu.enabled false, I65): constant-velocity deskew/seed.
+class LidarOnlyFaultSuite : public ::testing::TestWithParam<std::string> {};
+TEST_P(LidarOnlyFaultSuite, NoFalseAccepts) {expectNoFalseAccepts(GetParam(), true);}
+INSTANTIATE_TEST_SUITE_P(Design, LidarOnlyFaultSuite, ::testing::ValuesIn(faultSuiteNames()));
 
 TEST(Nominal, RoomMeetsAccuracyTargets)
 {
@@ -65,6 +75,28 @@ TEST(Nominal, SpinningRoomMeetsAccuracyTargets)
   EXPECT_LT(out.metrics.rpe_rot_deg_per_m, 0.1);
   EXPECT_GE(out.metrics.availability, 0.98);
   EXPECT_EQ(out.metrics.chain_breaks, 0u);
+}
+
+TEST(Nominal, LidarOnlyRoomTracksWithHealthyFactors)
+{
+  // Declared LiDAR-only is a mode, not a fault: factors say LIDAR_ONLY, not IMU_MISSING, are
+  // mostly health OK, and the map keeps growing (I65). Looser accuracy than with a gyro.
+  const Scenario sc = makeScenario("room", 1);
+  Config cfg = syntheticConfig(sc, true);
+  cfg.imu.enabled = false;
+  const RunOutput out = runScenario(sc, cfg, RunOptions());
+  std::printf("room lidar-only %s\n", out.metrics.summary().c_str());
+  EXPECT_EQ(out.metrics.false_accepts, 0);
+  EXPECT_LT(out.metrics.rpe_trans_pct, 0.5);
+  EXPECT_LT(out.metrics.rpe_rot_deg_per_m, 0.1);
+  EXPECT_GE(out.metrics.availability, 0.98);
+  int ok = 0;
+  for (const auto & f : out.factors) {
+    EXPECT_TRUE(f.f.flags & flags::LIDAR_ONLY);
+    EXPECT_FALSE(f.f.flags & (flags::IMU_MISSING | flags::DESKEW_FALLBACK | flags::GYRO_GATE_DISABLED));
+    ok += f.f.health == health::OK ? 1 : 0;
+  }
+  EXPECT_GT(ok, out.metrics.factors * 9 / 10);
 }
 
 TEST(Nominal, OverlapModeEmitsKeyframes)

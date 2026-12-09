@@ -41,39 +41,4 @@ std::optional<gtsam::BetweenFactor<gtsam::Pose3>> toBetweenFactor(
            gtsam::noiseModel::Gaussian::Covariance(r.covariance));
 }
 
-ChainTracker::Decision ChainTracker::observe(const LoFactor & msg)
-{
-  const std::int64_t ti = stampNs(msg.stamp_i), tj = stampNs(msg.stamp_j);
-  if (!have_) {
-    have_ = true;
-    chain_ = msg.chain_id;
-    last_j_ = tj;
-    return Decision::FIRST;
-  }
-  if (msg.chain_id < chain_) {return Decision::STALE;}
-  if (msg.chain_id > chain_) {
-    chain_ = msg.chain_id;
-    last_j_ = tj;
-    ++breaks_;
-    return Decision::NEW_CHAIN;
-  }
-  if (tj <= last_j_) {return Decision::OUT_OF_ORDER;}
-  const Decision d = ti == last_j_ ? Decision::CONTINUE : Decision::GAP;
-  last_j_ = tj;
-  return d;
-}
-
-const char * toString(ChainTracker::Decision d)
-{
-  switch (d) {
-    case ChainTracker::Decision::FIRST: return "first";
-    case ChainTracker::Decision::CONTINUE: return "continue";
-    case ChainTracker::Decision::GAP: return "gap";
-    case ChainTracker::Decision::NEW_CHAIN: return "new_chain";
-    case ChainTracker::Decision::STALE: return "stale";
-    case ChainTracker::Decision::OUT_OF_ORDER: return "out_of_order";
-  }
-  return "?";
-}
-
 }  // namespace stride_gtsam

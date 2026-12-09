@@ -18,6 +18,18 @@ All notable changes to stride-lo are listed here. The format follows
   unchanged.
 
 ### Added
+- `stride_factor`: header-only, Eigen-only helpers to use a `LoFactor` in any estimator:
+  message to Eigen with validity checks, frame change, square-root information, the SE(3)
+  between residual (templated for Ceres autodiff, equal to GTSAM's), twist with covariance for
+  EKFs, and the `ChainTracker` (moved here from `stride_gtsam`, which re-exports it).
+- `twist_bridge` node (`stride_ros`, launch argument `twist_bridge:=true`): `LoFactor` to
+  `TwistWithCovarianceStamped` for robot_localization or another EKF, with an example
+  `examples/robot_localization/ekf.yaml`.
+- LiDAR-only mode for robots without an IMU (`imu.enabled: false`, launch argument
+  `lidar_only:=true`): constant-velocity deskew and seed, the map keeps growing, factors are
+  flagged `FLAG_LIDAR_ONLY` (new, 32768) with a calibrated wider Σ, and no factor is emitted
+  across a gap along a direction LiDAR could not observe. Before, a missing IMU was treated as
+  a lost one on every scan (all factors LOW_CONFIDENCE, map frozen).
 - `sensor_msgs/PointCloud2` input (`topics.lidar_type: pointcloud2`) for spinning LiDARs and
   Livox in PointCloud2 mode. The per-point time field and its unit are detected
   (`pointcloud2.time_field`, `pointcloud2.time_unit` override them). Unusable clouds are

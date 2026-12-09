@@ -11,6 +11,7 @@ set(STRIDE_SANITIZER "" CACHE STRING "address | undefined | thread")
 find_package(ament_cmake REQUIRED)
 find_package(stride_core REQUIRED)          # stride_target_flags(); stride_core itself only in the tests
 find_package(stride_msgs REQUIRED)
+find_package(stride_factor REQUIRED)
 find_package(GTSAM REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
@@ -22,7 +23,7 @@ add_library(stride_gtsam SHARED src/adapter.cpp)
 target_include_directories(stride_gtsam PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
-target_link_libraries(stride_gtsam PUBLIC gtsam ${stride_msgs_TARGETS})
+target_link_libraries(stride_gtsam PUBLIC gtsam ${stride_msgs_TARGETS} stride_factor::stride_factor)
 stride_target_flags(stride_gtsam)
 
 add_executable(lo_graph_demo src/lo_graph_demo.cpp)
@@ -44,5 +45,5 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(export_lo_gtsam_adapter HAS_LIBRARY_TARGET)
-ament_export_dependencies(stride_msgs GTSAM)
+ament_export_dependencies(stride_msgs stride_factor GTSAM)
 ament_package()

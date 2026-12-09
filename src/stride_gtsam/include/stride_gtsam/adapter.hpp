@@ -17,6 +17,7 @@
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Key.h>
 #include <gtsam/slam/BetweenFactor.h>
+#include <stride_factor/chain_tracker.hpp>
 #include <stride_msgs/msg/lo_factor.hpp>
 
 namespace stride_gtsam {
@@ -44,31 +45,9 @@ std::optional<gtsam::BetweenFactor<gtsam::Pose3>> toBetweenFactor(
   const LoFactor & msg, gtsam::Key key_i, gtsam::Key key_j,
   const gtsam::Pose3 & body_T_base = gtsam::Pose3());
 
-/// Factors only connect frames of one chain (chain_id = stamp of the chain's first frame; a new
-/// chain means the LO restarted its map). The tracker classifies each incoming factor:
-///  FIRST      first factor seen
-///  CONTINUE   same chain, starts where the previous factor ended
-///  GAP        same chain, starts later (a factor message was lost; still valid)
-///  NEW_CHAIN  a newer chain: no factor will ever connect it to the previous chain
-///  STALE      an older chain: drop
-///  OUT_OF_ORDER  same chain, ends at or before the last one: drop (duplicate / reordered)
-class ChainTracker
-{
-public:
-  enum class Decision { FIRST, CONTINUE, GAP, NEW_CHAIN, STALE, OUT_OF_ORDER };
-
-  Decision observe(const LoFactor & msg);
-  static bool usable(Decision d) {return d != Decision::STALE && d != Decision::OUT_OF_ORDER;}
-  std::uint64_t chain() const {return chain_;}
-  std::uint64_t breaks() const {return breaks_;}
-
-private:
-  bool have_{false};
-  std::uint64_t chain_{0};
-  std::int64_t last_j_{0};
-  std::uint64_t breaks_{0};
-};
-
-const char * toString(ChainTracker::Decision d);
+/// Which factors may be added (chain breaks, duplicates): the backend-agnostic tracker from
+/// stride_factor (chain_tracker.hpp), shared with non-GTSAM consumers.
+using ChainTracker = stride_factor::ChainTracker;
+using stride_factor::toString;
 
 }  // namespace stride_gtsam

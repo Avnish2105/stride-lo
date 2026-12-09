@@ -152,11 +152,15 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   emitter_.noteProcessed(t_e);   // requests up to t_e are decided when this call finishes
 
   // ---- IMU status for this scan
+  // imu.enabled false is declared LiDAR-only operation (I65), not an IMU that was lost.
+  const bool lidar_only = !cfg_.imu.enabled;
   const bool imu_on = cfg_.imu.enabled && !imu_.empty();
   const bool imu_lost = !imu_on || (t_e - imu_.latestStamp() > fromSec(cfg_.imu.lost_timeout));
   bool use_imu_deskew = false;
   std::uint32_t scan_flags = 0;
-  if (imu_lost) {
+  if (lidar_only) {
+    scan_flags |= flags::LIDAR_ONLY;
+  } else if (imu_lost) {
     scan_flags |= flags::IMU_MISSING | flags::DESKEW_FALLBACK | flags::GYRO_GATE_DISABLED;
   } else if (imu_.covers(t_s, t_e) && imu_.maxGap(t_s, t_e) <= cfg_.imu.gap_max) {
     use_imu_deskew = true;
@@ -223,7 +227,7 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   v_deskew_ = seed.v_deskew;
   const DeskewMode mode = deskew_.prepare(imu_, use_imu_deskew, t_s, t_e, t_ref, bias_.bias(),
     seed.v_deskew, w_fallback);
-  if (mode == DeskewMode::FALLBACK) {
+  if (mode == DeskewMode::FALLBACK && !lidar_only) {
     ++diag_.deskew_fallbacks;
     scan_flags |= flags::DESKEW_FALLBACK;   // never silently: the Σ terms key on the flag (I48)
   }
@@ -469,7 +473,9 @@ Pipeline::Verdicts Pipeline::evaluate(
     }
   }
   const bool gyro_gate = !(scan_flags & flags::GYRO_GATE_DISABLED) && imu_usable;
-  const double scale = gyro_gate ? 1.0 : cfg_.integrity.imu_lost_plausibility_scale;
+  // LiDAR-only by design keeps the normal limits; the tightening is for a lost IMU (I3)
+  const double scale = (gyro_gate || (scan_flags & flags::LIDAR_ONLY)) ? 1.0 :
+    cfg_.integrity.imu_lost_plausibility_scale;
   if (has_prev_) {
     const SE3 d = T_prev_.inverse() * a.T;
     const double dt = std::max(toSec(t_ref - t_prev_), 1e-3);
@@ -613,6 +619,11 @@ void Pipeline::handleTracking(
     const double s = cfg_.cov.fallback_rot_sigma;
     cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
   }
+  if (v.flags & flags::LIDAR_ONLY) {
+    cov_lidar *= cfg_.lidar_only.sigma_scale;
+    const double s = cfg_.lidar_only.rot_sigma;
+    cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
+  }
   // Condition-dependent inflation (DECISIONS I46; defaults leave Σ unchanged).
   // LO-velocity translation seed although graph odometry is available: the fallback loop.
   if ((v.flags & flags::SEED_NO_GRAPH) && !graph_.empty()) {
@@ -708,6 +719,11 @@ void Pipeline::handleTracking(
           flags::GYRO_GATE_DISABLED))
         {
           cov_lidar *= cfg_.cov.fallback_scale;
+        }
+        if (v.flags & flags::LIDAR_ONLY) {
+          cov_lidar *= cfg_.lidar_only.sigma_scale;
+          const double s = cfg_.lidar_only.rot_sigma;
+          cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
         }
       }
       res_.timings.extra_solves += msSince(tr);

@@ -11,6 +11,7 @@ set(STRIDE_SANITIZER "" CACHE STRING "address | undefined | thread")
 find_package(ament_cmake REQUIRED)
 find_package(stride_core REQUIRED)          # + stride_target_flags()
 find_package(stride_msgs REQUIRED)
+find_package(stride_factor REQUIRED)
 # Livox CustomMsg input is optional: without livox_ros_driver2 the node takes PointCloud2 only.
 option(STRIDE_WITH_LIVOX "Build the Livox CustomMsg input if livox_ros_driver2 is found" ON)
 if(STRIDE_WITH_LIVOX)
@@ -82,7 +83,13 @@ stride_target_flags(lo_supervisor)
 
 install(TARGETS stride_ros_common lo_node EXPORT export_lo_ros
   LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
-install(TARGETS lo_node_main lo_supervisor RUNTIME DESTINATION lib/${PROJECT_NAME})
+# LoFactor -> TwistWithCovarianceStamped for EKFs (robot_localization)
+add_executable(twist_bridge src/twist_bridge.cpp)
+target_link_libraries(twist_bridge PRIVATE stride_factor::stride_factor rclcpp::rclcpp
+  ${stride_msgs_TARGETS} ${geometry_msgs_TARGETS})
+stride_target_flags(twist_bridge)
+
+install(TARGETS lo_node_main lo_supervisor twist_bridge RUNTIME DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS scripts/orin_setup.sh DESTINATION lib/${PROJECT_NAME})

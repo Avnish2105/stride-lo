@@ -237,11 +237,16 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
     f.covariance = 0.5 * (f.covariance + f.covariance.transpose());
   }
   if (f.flags & flags::WHOLE_FACTOR_MASK) {f.health = health::LOW_CONFIDENCE;}
-  if (last_.valid) {
+  // LiDAR-only (I65): along a degenerate direction the value is the seed, and across a gap or a
+  // recovery that seed is a constant-velocity guess with no gyro behind it (open field: 72 deg
+  // yaw error). Emit nothing; the chain continues from this frame.
+  const bool guessed = (f.flags & flags::LIDAR_ONLY) && f.num_degenerate > 0 &&
+    (f.flags & (flags::SPANS_GAP | flags::AFTER_RECOVERY));
+  if (last_.valid && !guessed) {
     out.push(f);
     produced = true;
     ++factors_;
-  } else {
+  } else if (!last_.valid) {
     ++anchors_;
   }
   last_.valid = true;

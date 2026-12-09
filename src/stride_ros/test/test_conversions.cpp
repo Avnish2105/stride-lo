@@ -30,6 +30,7 @@ TEST(Conversions, FlagAndHealthConstantsMatchTheMessage)
   EXPECT_EQ(Msg::FLAG_BIAS_UNCALIBRATED, stride::flags::BIAS_UNCALIBRATED);
   EXPECT_EQ(Msg::FLAG_OLD_MAP_USED, stride::flags::OLD_MAP_USED);
   EXPECT_EQ(Msg::FLAG_MOVING_OBJECT_REMOVED, stride::flags::MOVING_OBJECT_REMOVED);
+  EXPECT_EQ(Msg::FLAG_LIDAR_ONLY, stride::flags::LIDAR_ONLY);
 }
 
 TEST(Conversions, FactorRoundTripKeepsOrderAndQuaternion)

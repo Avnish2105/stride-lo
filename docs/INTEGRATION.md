@@ -29,7 +29,7 @@ If you have no backend yet, `lo_graph_demo` (section 5) is a minimal iSAM2 graph
 | Topic (param) | Type | Required | Notes |
 |---|---|---|---|
 | `topics.lidar` | `livox_ros_driver2/CustomMsg` or `sensor_msgs/PointCloud2` (`topics.lidar_type`: `livox` / `pointcloud2`) | yes | Points need a per-point time. Sensor presets and the PointCloud2 rules are in section 2.1. |
-| `topics.imu` | `sensor_msgs/Imu` | yes (degrades without it) | Gyro for deskew and seed. The Mid-360's internal IMU is fine; set `imu.accel_scale` 9.80665 (the driver reports g). |
+| `topics.imu` | `sensor_msgs/Imu` | recommended | Gyro for deskew, seed and the gyro check. The Mid-360's internal IMU is fine; set `imu.accel_scale` 9.80665 (the driver reports g). Without one, run LiDAR-only (section 2.2). |
 | `topics.joints` | `sensor_msgs/JointState` | no | Leg self-filter by forward kinematics (needs a URDF) and standstill detection. |
 | `topics.graph_odom` | `nav_msgs/Odometry` | no | Your backend's odometry, used **only** to seed translation. It is sanity-gated, and ignored for 2 s once it fails. |
 | `topics.witnesses` + `witness.count` | `nav_msgs/Odometry` list | no | Optional feedback; `topics.graph_odom`, when set, is always one (leg odometry, camera SLAM/VIO, wheel, your estimator), DECISIONS I55/I57. A witness never enters the factor's value: when it disagrees with LiDAR, Σ is widened, or (with `witness.resolve`) LiDAR re-solves from the witness pose on the static points only. Off when empty. |
@@ -71,6 +71,36 @@ How PointCloud2 is read (`stride_ros::PointCloud2Converter`):
 Builds without `livox_ros_driver2` (`export STRIDE_WITH_LIVOX=0` for rosdep, or a workspace where
 the driver is absent) take PointCloud2 only. CMake finds the driver automatically when it is installed.
 
+### 2.2 No IMU: LiDAR-only mode
+
+For a sensor or robot without a gyro, launch with `lidar_only:=true` (or set `imu.enabled: false`).
+This is a mode, not a fault. Deskew and seed use the constant velocity of the last scans (as
+KISS-ICP does), the map keeps growing, and factors carry `FLAG_LIDAR_ONLY` (32768) and normal
+health. Compared with an IMU-equipped run:
+- **No gyro check.** Nothing independent can veto a wrong rotation, so Σ is wider:
+  `lidar_only.sigma_scale` (2) times the registration Σ, plus `lidar_only.rot_sigma` (0.01 rad)
+  on rotation for deskew smear.
+- **No factor across a gap with a degenerate direction.** Along a degenerate direction the value is
+  the seed, and after rejected scans or a recovery that seed is only a guess. Such a factor is not
+  emitted; the chain continues from the next frame.
+- **Lower accuracy on fast or jerky motion.** A trotting legged robot shakes inside one scan, and
+  constant-velocity deskew cannot follow it.
+
+Measured (120 s of three GrandTour ANYmal missions, ground truth; synthetic: 11 scenes and the 11-fault suite):
+
+| | IMU | LiDAR-only |
+|---|---|---|
+| False accepts, GrandTour / synthetic | 1 (pre-existing) / 0 | 0 / 0 |
+| Mean NEES, GrandTour | 0.50–0.80 | 0.56–0.87 |
+| RPE, GrandTour SPX-3 / ARC-2 / ALB-1 | 0.59 / 0.98 / 16.5 % | 3.47 / 1.24 / 16.5 % |
+| Rotation drift, GrandTour SPX-3 / ARC-2 | 0.10 / 0.10 °/m | 4.76 / 0.16 °/m |
+| Availability, GrandTour | 0.85–0.99 | 0.78–0.98 |
+| RPE, synthetic room / warehouse | 0.08 / 0.07 % | 0.28 / 0.27 % |
+
+LiDAR-only factors stay safe to fuse; they are less accurate. A cheap gyro on the LiDAR's rigid
+body is the best upgrade. Smooth platforms (wheeled, handheld) suffer less than a legged robot, but
+that is not yet measured on real data.
+
 ## 3. Outputs
 
 | Topic | Type | Use |
@@ -98,6 +128,7 @@ the driver is absent) take PointCloud2 only. CMake finds the driver automaticall
 - **`flags`.** Bitfield with the reasons (see `stride_msgs/msg/LoFactor.msg`). Log them; you don't need them for correctness. Two come from the 1 km map and the witness re-solve (on by default since I60):
   - `FLAG_OLD_MAP_USED` (8192): with `map.persistent`, part of the match was on map content older than `map.ttl`. Σ already covers how far that old content moved the pose (I56).
   - `FLAG_MOVING_OBJECT_REMOVED` (16384): a witness disagreed, and LiDAR re-solved on the static points from the witness's pose. The value is still LiDAR-only, and Σ is 4× wider (I57).
+  - `FLAG_LIDAR_ONLY` (32768): `imu.enabled` is false; deskew and seed came from constant velocity, with no gyro check (section 2.2). Not a fault: health stays OK unless something else applies.
 - **`hessian_eigenvalues`, `degenerate_directions`, `inlier_ratio`, `residual_rms`.** For diagnostics.
 
 ## 4. Emit modes
@@ -111,9 +142,57 @@ the driver is absent) take PointCloud2 only. CMake finds the driver automaticall
   - Launch with `requests:=true`, or set `emit.mode: request` and `topics.node_request`.
 - **`overlap` (default).** STRIDE emits whenever overlap with the last emitted frame drops below 90 %. Use this when your backend creates nodes *from* LiDAR factors rather than requesting them.
 
-## 5. Consuming factors in a GTSAM backend
+## 5. Consuming factors
 
-`stride_gtsam` (C++, depends on GTSAM and `stride_msgs` only) does the conversion:
+Pick the path that matches your estimator:
+
+| Your estimator | Use | Section |
+|---|---|---|
+| Factor graph in GTSAM | `stride_gtsam::toBetweenFactor` | 5.2 |
+| Factor graph or least squares without GTSAM (Ceres, g2o, your own) | `stride_factor` (header-only, Eigen) | 5.1, 5.3 |
+| EKF / UKF (robot_localization, your own filter) | `twist_bridge` node, or `stride_factor::toTwist` | 5.4 |
+
+All of them follow the same rules:
+- Never add a factor whose Σ is not positive definite (the helpers refuse it).
+- Never connect two chains: `chain_id` changes when STRIDE restarts its map. Bridge the break with
+  your own sensors (`ChainTracker` says when).
+- Keep Σ as it is. Directions STRIDE could not observe carry σ = 1 m / 0.5 rad there: a
+  correct estimator then ignores the factor in those directions without any special case.
+
+### 5.1 Any estimator: `stride_factor`
+
+[`src/stride_factor`](../src/stride_factor/include/stride_factor/factor.hpp) is two headers that need
+only Eigen: no ROS, no GTSAM. Depend on the package, or copy the headers into a non-ROS project.
+
+```cpp
+#include <stride_factor/factor.hpp>
+#include <stride_factor/chain_tracker.hpp>
+
+stride_factor::ChainTracker tracker;
+stride_factor::Factor f;
+if (!stride_factor::ChainTracker::usable(tracker.observe(msg))) return;  // stale / duplicate
+if (!stride_factor::fromMsg(msg, f)) return;     // non-unit quaternion, NaN, bad stamps, Σ not SPD
+f = stride_factor::inFrame(f, body_T_base);      // optional: your state frame (Eigen::Isometry3d)
+// f.pose(), f.covariance ([rx ry rz tx ty tz]), f.t_i_ns, f.t_j_ns, f.health, f.flags
+```
+
+| Function | Gives |
+|---|---|
+| `fromMsg(msg, f)` | the factor, or `false` if it must be dropped |
+| `inFrame(f, body_T_base)` | `T' = B·T·B⁻¹`, `Σ' = Ad(B) Σ Ad(B)ᵀ` |
+| `sqrtInformation(Σ, S)` | `S` with `SᵀS = Σ⁻¹`: whitened residual `S·e` |
+| `betweenError(q_i, t_i, q_j, t_j, f)` | `e = Log(T_ij⁻¹ T_i⁻¹ T_j)`, the GTSAM `BetweenFactor` residual; templated for autodiff |
+| `toTwist(f, tw)` | average body twist and its covariance (5.4) |
+| `toRosOrder(Σ)` | `[t r]` order of ROS covariance fields |
+| `log`, `exp`, `adjoint`, `ad`, `rightJacobianInverse` | the SE(3) maps under all of the above |
+
+`src/stride_gtsam/test/test_adapter.cpp` checks that `betweenError`, the Mahalanobis distance and
+`inFrame` agree with GTSAM to 1e-9, and `src/stride_factor/test/test_factor.cpp` checks the
+automatic derivatives against finite differences.
+
+### 5.2 GTSAM
+
+`stride_gtsam` (C++, depends on GTSAM, `stride_msgs` and `stride_factor`) does the conversion:
 
 ```cmake
 find_package(stride_gtsam REQUIRED)   # brings stride_msgs and GTSAM
@@ -143,18 +222,65 @@ void onFactor(const stride_msgs::msg::LoFactor & f) {
 - `Σ_body = Ad(E) Σ Ad(E)ᵀ`
 - with `E = body_T_base`.
 
-These are covered by `src/stride_gtsam/test/test_adapter.cpp`.
-
 Working references:
 - [`examples/minimal_backend`](../examples/minimal_backend): about 100 lines covering request publishing, chain tracking, node matching and conversion, with no solver. Copy it as the skeleton of a backend plugin. `scripts/check_consumer.sh` builds it out of tree and runs it against a bag.
 - [`src/stride_gtsam/src/lo_graph_demo.cpp`](../src/stride_gtsam/src/lo_graph_demo.cpp): the same, plus an iSAM2 graph, marginals, and chain-break and solver-failure handling.
 - [`src/stride_lio_example`](../src/stride_lio_example/README.md): a complete IMU + STRIDE backend (CombinedImuFactor between request nodes, STRIDE BetweenFactors, fixed-lag iSAM2; chain breaks bridged by the IMU), benchmarked on GrandTour (I51). Note its `cov_scale` 0.25: STRIDE's Σ is conservative by design (mean NEES ~1.3 on GrandTour), so a backend that weights it as is under-uses LO.
 
-Not using GTSAM? Use the message directly: `t_ij` and `covariance` with the right-perturbation, rotation-first convention above. Re-order Σ if your library is translation-first. In Sophus, for example, the tangent is `[t, r]`, so swap the 3×3 blocks.
+### 5.3 Ceres or your own least squares
+
+Poses as quaternion + translation; the residual is `S · betweenError(...)`, with `S` computed once per
+factor. Ceres differentiates it automatically:
+
+```cpp
+struct StrideBetween {
+  stride_factor::Factor f;
+  stride_factor::Mat6 S;                       // sqrtInformation(f.covariance, S)
+  template <class T>
+  bool operator()(const T* qi, const T* ti, const T* qj, const T* tj, T* r) const {
+    using Q = Eigen::Quaternion<T>; using V = Eigen::Matrix<T, 3, 1>;
+    Eigen::Map<Eigen::Matrix<T, 6, 1>> res(r);
+    res = S.cast<T>() * stride_factor::betweenError(Eigen::Map<const Q>(qi), Eigen::Map<const V>(ti),
+                                                    Eigen::Map<const Q>(qj), Eigen::Map<const V>(tj), f);
+    return true;
+  }
+};
+// problem.AddResidualBlock(new ceres::AutoDiffCostFunction<StrideBetween, 6, 4, 3, 4, 3>(
+//     new StrideBetween{f, S}), nullptr, q_i, t_i, q_j, t_j);   + EigenQuaternionManifold on q_i, q_j
+```
+
+Ceres is not a dependency of this repository, so this snippet is not compiled here. The same
+template is tested with Eigen's `AutoDiffScalar`.
+
+### 5.4 EKF: twist bridge
+
+A filter that propagates a state with an IMU or a motion model usually takes velocities, not
+relative poses. Each factor is turned into the average body twist over `[t_i, t_j]`:
+`ξ = Log(T_ij) / dt` (exact for a constant twist), `Σ_ξ = J Σ Jᵀ / dt²` with `J` the inverse right
+Jacobian of SE(3).
+
+```bash
+ros2 launch stride_ros stride_lo.launch.py twist_bridge:=true twist_frame:=base_link
+# -> /stride_lo/twist (geometry_msgs/TwistWithCovarianceStamped, ROS [v w] order)
+```
+
+`twist_bridge` parameters: `factor_topic`, `output_topic`, `frame_id`, `body_T_base`
+(`[x y z qx qy qz qw]` of STRIDE's base frame in `frame_id`), `stamp` (`mid` (default) or `end`)
+and `drop_low_confidence` (false).
+
+[`examples/robot_localization/ekf.yaml`](../examples/robot_localization/ekf.yaml) fuses it in
+robot_localization's `ekf_node` as `twist0` with all six velocities. The twist is stamped in the
+middle of the factor, about 50 ms in the past, so set `smooth_lagged_data: true`. Unobservable
+directions arrive with a variance of about (10 m/s)² and do not move the filter.
+
+What you lose against a graph: one factor becomes one velocity, so the filter integrates it
+again and drift adds up as in any odometry. A graph keeps the factor between two poses.
+**Not yet validated:** the bridge math is unit-tested, but it has not run against a live
+robot_localization install (it is not in the development image).
 
 ## 6. Building against stride-lo
 
-stride-lo is a set of ROS 2 Jazzy ament packages. Consumers need `stride_msgs`, plus `stride_gtsam` if they use GTSAM. Either:
+stride-lo is a set of ROS 2 Jazzy ament packages. Consumers need `stride_msgs`, plus `stride_factor` (header-only) or `stride_gtsam` (GTSAM). Either:
 - build stride-lo and source its `install/setup.bash` as an **underlay** before building your workspace (this is what `scripts/check_consumer.sh` checks), or
 - add the stride-lo repo to your workspace `src/` (for example as a git submodule) and build everything together.
 

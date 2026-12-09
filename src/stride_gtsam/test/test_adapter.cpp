@@ -14,7 +14,9 @@
 #include <gtsam/slam/PriorFactor.h>
 
 #include "stride_core/types/se3.hpp"
+#include "stride_factor/factor.hpp"
 #include "stride_gtsam/adapter.hpp"
+#include <stride_factor/factor.hpp>
 
 using gtsam::symbol_shorthand::X;
 
@@ -179,4 +181,46 @@ TEST(Adapter, ChainTrackerClassifiesFactors)
   EXPECT_EQ(t.breaks(), 1u);
   EXPECT_FALSE(stride_gtsam::ChainTracker::usable(D::STALE));
   EXPECT_TRUE(stride_gtsam::ChainTracker::usable(D::GAP));
+}
+
+// stride_factor (Eigen-only, for non-GTSAM backends) must agree with GTSAM exactly: same
+// residual as BetweenFactor<Pose3>, same whitening, same frame change.
+TEST(StrideFactor, AgreesWithGtsamBetweenFactor)
+{
+  std::mt19937 rng(11);
+  std::normal_distribution<double> n(0.0, 1.0);
+  for (int k = 0; k < 10; ++k) {
+    const stride::SE3 Ti = randomPose(rng), Tij = randomPose(rng, 0.2, 0.5);
+    const stride::Mat6 C = randomCovariance(rng);
+    stride::Vec6 d;
+    d << n(rng), n(rng), n(rng), n(rng), n(rng), n(rng);
+    const stride::SE3 Tj = Ti * Tij * stride::expRT(0.03 * d);
+    const auto msg = makeMsg(Tij, C);
+    stride_factor::Factor f;
+    ASSERT_TRUE(stride_factor::fromMsg(msg, f));
+    const auto g = stride_gtsam::toBetweenFactor(msg, X(0), X(1));
+    ASSERT_TRUE(g.has_value());
+
+    const stride_factor::Vec6 e = stride_factor::betweenError(Ti.unit_quaternion(),
+        Eigen::Vector3d(Ti.translation()), Tj.unit_quaternion(), Eigen::Vector3d(Tj.translation()), f);
+    const gtsam::Vector e_g = g->evaluateError(toGtsam(Ti), toGtsam(Tj));
+    EXPECT_LT((e - e_g).norm(), 1e-9 * std::max(1.0, e.norm())) << e.transpose() << "\n" << e_g.transpose();
+
+    stride_factor::Mat6 S;
+    ASSERT_TRUE(stride_factor::sqrtInformation(f.covariance, S));
+    gtsam::Values v;
+    v.insert(X(0), toGtsam(Ti));
+    v.insert(X(1), toGtsam(Tj));
+    EXPECT_NEAR(0.5 * (S * e).squaredNorm(), g->error(v), 1e-6 * std::max(1.0, g->error(v)));
+
+    const stride::SE3 B(stride::SO3::exp(stride::Vec3(0.1, -1.9, 0.3)), stride::Vec3(-0.35, 0.02, -0.07));
+    Eigen::Isometry3d B_iso = Eigen::Isometry3d::Identity();
+    B_iso.linear() = B.so3().matrix();
+    B_iso.translation() = B.translation();
+    const stride_factor::Factor fb = stride_factor::inFrame(f, B_iso);
+    const stride_gtsam::Relative rb = stride_gtsam::toRelative(msg, toGtsam(B));
+    EXPECT_TRUE(fb.covariance.isApprox(rb.covariance, 1e-9));
+    EXPECT_LT((fb.pose().matrix() - rb.T_ij.matrix()).cwiseAbs().maxCoeff(), 1e-9);
+    EXPECT_TRUE(stride_factor::adjoint(B_iso).isApprox(toGtsam(B).AdjointMap(), 1e-12));
+  }
 }

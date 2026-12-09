@@ -37,6 +37,11 @@ helps. See [INTEGRATION §2.1](docs/INTEGRATION.md#21-sensors).
   - Hessian degeneracy detection;
   - NEES-calibrated covariance;
   - a health state machine (INIT / TRACKING / DEGRADED / LOST / RECOVERING).
+- Use it in any estimator: `stride_factor` (header-only, Eigen only) converts a factor for a
+  graph, Ceres or your own solver, and `twist_bridge` turns factors into velocities with
+  covariance for an EKF such as robot_localization ([INTEGRATION §5](docs/INTEGRATION.md#5-consuming-factors)).
+- No IMU? A LiDAR-only mode with its own calibrated Σ
+  ([INTEGRATION §2.2](docs/INTEGRATION.md#22-no-imu-lidar-only-mode)).
 - Production hardening:
   - a lifecycle node and supervisor, watchdogs and a black-box recorder;
   - zero heap allocations per scan;
@@ -46,7 +51,7 @@ helps. See [INTEGRATION §2.1](docs/INTEGRATION.md#21-sensors).
 | | FAST-LIO2 | KISS-ICP | STRIDE |
 |---|---|---|---|
 | Output | fused pose (LiDAR + IMU) | LiDAR-only pose | relative-pose factors for *your* estimator |
-| IMU in the output | yes | no | no (gyro only deskews, seeds and rejects) |
+| IMU in the output | yes | no | no (gyro only deskews, seeds and rejects; optional) |
 | Covariance | not calibrated | none | NEES-calibrated, inflated along unobservable axes |
 | Integrity signal | none | none | per-factor health, reason flags; failed checks drop the factor or widen Σ |
 

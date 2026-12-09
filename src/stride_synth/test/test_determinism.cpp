@@ -58,6 +58,14 @@ TEST(Determinism, SpinningWithLineFilterIsBitIdentical)
   EXPECT_EQ(a, b);
 }
 
+// LiDAR-only (imu.enabled false, I65): constant-velocity deskew and the gap suppression.
+TEST(Determinism, LidarOnlyIsBitIdentical)
+{
+  auto off = [](Config & c) {c.imu.enabled = false;};
+  EXPECT_EQ(runHash("crowd", 2, off), runHash("crowd", 2, off));
+  EXPECT_NE(runHash("crowd", 2, off), runHash("crowd", 2));
+}
+
 // Long map (I53) is opt-in: with long_map.enable = false no other long_map value matters.
 TEST(Determinism, LongMapOffIsIdenticalWhateverItsParameters)
 {

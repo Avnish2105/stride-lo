@@ -112,6 +112,10 @@ void visitParams(Config & c, Visitor & v)
     "Added to IMU stamps (IMU clock -> LiDAR clock calibration) [s]");
   v.number("imu.gap_max", c.imu.gap_max, 0.001, 1.0, "IMU gap -> deskew fallback [s]");
   v.number("imu.lost_timeout", c.imu.lost_timeout, 0.01, 60.0, "No IMU -> IMU lost [s]");
+  v.number("lidar_only.sigma_scale", c.lidar_only.sigma_scale, 1.0, 1000.0,
+    "imu.enabled false: whole-factor variance multiplier");
+  v.number("lidar_only.rot_sigma", c.lidar_only.rot_sigma, 0.0, 1.0,
+    "imu.enabled false: extra rotation sigma for constant-velocity deskew [rad]");
   v.boolean("deskew.enabled", c.deskew.enabled, "Continuous-time deskew");
   v.number("seed.graph_timeout", c.seed.graph_timeout, 0.0, 10.0,
     "Max age of graph odometry for seeding [s]");
