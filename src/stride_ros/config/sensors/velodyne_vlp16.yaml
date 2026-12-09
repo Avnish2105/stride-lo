@@ -3,6 +3,9 @@
 # The point cloud carries `time` (float32 seconds relative to the stamp) and `ring`.
 # Velodyne sensors have no IMU: point topics.imu at a gyro on the same rigid body (frames.imu,
 # extrinsics from TF). Its clock must match the LiDAR's (PTP or a common host clock).
+# STATUS: NOT VALIDATED ON REAL DATA. Checked only by driver-layout unit tests and the synthetic
+# spinning-LiDAR fault suite. If you run it on this sensor, please report the result with the
+# "Sensor validation report" issue template (docs/INTEGRATION.md section 2.1).
 stride_lo:
   ros__parameters:
     topics:

@@ -1,0 +1,57 @@
+name: Sensor validation report
+description: You ran STRIDE on a LiDAR other than the Livox Mid-360 (worked or not)
+title: "[sensor] <LiDAR model>: <works / problem>"
+labels: [sensor-validation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The Ouster, Velodyne and Hesai presets were written without access to the hardware.
+        A report from a real sensor, even "it just worked", is what moves a preset to *validated*
+        in docs/INTEGRATION.md. Thank you.
+  - type: input
+    id: sensor
+    attributes:
+      label: LiDAR model and driver version
+      placeholder: Ouster OS1-64, ouster-ros 0.13, point_type original, 1024x10
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: stride-lo commit
+      placeholder: git rev-parse --short HEAD
+    validations:
+      required: true
+  - type: input
+    id: preset
+    attributes:
+      label: Preset used
+      placeholder: sensor:=ouster_os1
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: Changes to the preset
+      description: Every parameter you had to change (topics, frames, QoS, time field, ranges). These are the most useful part of the report.
+      render: yaml
+  - type: input
+    id: imu
+    attributes:
+      label: IMU
+      description: The sensor's internal IMU or an external one; how the clocks are synchronized (PTP, host clock).
+  - type: textarea
+    id: result
+    attributes:
+      label: Result
+      description: |
+        The lo_replay summary or /diagnostics: state, factor availability, reject reasons, timing.
+        With ground truth: ATE/RPE and NEES from evaluate.py, and the number of false accepts.
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Data
+      description: A link to a short bag (30-60 s) if you can share one. It becomes a regression test only with your permission.

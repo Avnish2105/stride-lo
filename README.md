@@ -19,7 +19,10 @@ ROS 2 Jazzy · C++17 · CPU-only (2 threads) · x86 and arm64 (Jetson Orin) · A
 **Sensors:** Livox Mid-360 (CustomMsg; validated on real data) and any LiDAR that publishes
 `sensor_msgs/PointCloud2` with per-point time. That includes Ouster, Velodyne, Hesai, and Livox in
 PointCloud2 mode, each with a preset in
-[`config/sensors/`](src/stride_ros/config/sensors/). See [INTEGRATION §2.1](docs/INTEGRATION.md#21-sensors).
+[`config/sensors/`](src/stride_ros/config/sensors/). The Ouster, Velodyne and Hesai presets are
+tested only in simulation so far: if you have one of these sensors, a
+[validation report](https://github.com/Avnish2105/stride-lo/issues/new?template=sensor_validation.yml)
+helps. See [INTEGRATION §2.1](docs/INTEGRATION.md#21-sensors).
 
 ## What you get
 

@@ -52,8 +52,12 @@ Start from a preset in [`src/stride_ros/config/sensors/`](../src/stride_ros/conf
 | `velodyne_vlp16` | PointCloud2, `time` float32 s | velodyne_pointcloud | Same as above. No internal IMU: point `topics.imu` at your own. |
 | `hesai_xt32` | PointCloud2, `timestamp` float64 absolute s | HesaiLidar_ROS_2.0 | Same as above. |
 
-The non-Livox presets hold the drivers' usual default topics, frames and QoS. Check them against your driver's launch file.
-Reports from real sensors are welcome (an issue with a short bag).
+**The Ouster, Velodyne and Hesai presets have not been tested on a real sensor or a recorded
+dataset of that sensor.** The maintainers have no such hardware. They hold the drivers' usual
+default topics, frames and QoS; check them against your driver's launch file. If you run one,
+please open a [sensor validation report](https://github.com/Avnish2105/stride-lo/issues/new?template=sensor_validation.yml),
+even if it worked first time. A preset is marked validated here once a report shows 0 false
+accepts and a ground-truth comparison on that sensor.
 
 How PointCloud2 is read (`stride_ros::PointCloud2Converter`):
 - **Fields.** It needs float32 `x y z` and a time field: the first of `t`, `time`, `timestamp`, `offset_time` and `time_offset`, or the one named in `pointcloud2.time_field`. It reads `ring` or `line`, and `tag` (Livox noise bits) when present.
@@ -193,6 +197,8 @@ Validated (numbers and methods in [benchmarks.md](benchmarks.md)):
   how large the persistent map is.
 
 **Not yet validated:**
+- any LiDAR other than the Livox Mid-360: the Ouster, Velodyne and Hesai presets (section 2.1)
+  wait for a report from someone with the hardware;
 - a live run on a robot in the field;
 - Jetson Orin timing on real scans (with `map.persistent` on, the estimate exceeds the 50 ms
   p99 budget on large maps; `map.persistent: false` is the fallback);

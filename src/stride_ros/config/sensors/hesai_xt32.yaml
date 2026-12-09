@@ -2,6 +2,9 @@
 #   ros2 launch stride_ros stride_lo.launch.py sensor:=hesai_xt32 robot:=<your robot>
 # The point cloud carries `timestamp` (float64, absolute seconds) and `ring`. Use the driver's
 # PTP or GPS time so LiDAR and IMU stamps share one clock.
+# STATUS: NOT VALIDATED ON REAL DATA. Checked only by driver-layout unit tests and the synthetic
+# spinning-LiDAR fault suite. If you run it on this sensor, please report the result with the
+# "Sensor validation report" issue template (docs/INTEGRATION.md section 2.1).
 stride_lo:
   ros__parameters:
     topics:

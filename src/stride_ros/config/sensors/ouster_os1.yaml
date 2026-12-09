@@ -5,6 +5,9 @@
 # TIME_FROM_ROS_TIME). The internal IMU is 100 Hz; STRIDE uses its gyro only.
 # 2048 x 128 = 262144 points per scan fit limits.max_raw_points below; at 1024 x 64 or less the
 # buffer is mostly unused (lower it on small computers).
+# STATUS: NOT VALIDATED ON REAL DATA. Checked only by driver-layout unit tests and the synthetic
+# spinning-LiDAR fault suite. If you run it on this sensor, please report the result with the
+# "Sensor validation report" issue template (docs/INTEGRATION.md section 2.1).
 stride_lo:
   ros__parameters:
     topics:
