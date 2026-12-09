@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay and evaluate a set of bags, then write one table (docs/PLAN.md results).
+"""Replay and evaluate a set of bags, then write one table (SUITE.md).
 
   ros2 run lo_tools bag_suite.py OUT_DIR BAG [BAG ...] [--robot anymal_c] [--kappa 20]
         [--requests-from /estimator/odometry_keyframe | --requests-imu /livox/imu [--request-rate 10]]
@@ -112,7 +112,7 @@ def main():
                          'creation); < 0: at their bag receive time')
     ap.add_argument('--arrival', choices=['bag', 'stamp'], default='bag',
                     help='lo_replay --arrival: stamp for bags logged at the scan start stamp')
-    ap.add_argument('--gt', default='/sim/raw/odom', help='ground truth topic (1 kHz in the GPS-denied bags)')
+    ap.add_argument('--gt', default='/sim/raw/odom', help='ground truth topic')
     ap.add_argument('--set', action='append', default=[])
     ap.add_argument('--keep', action='store_true')
     ap.add_argument('--scan-log', action='store_true',

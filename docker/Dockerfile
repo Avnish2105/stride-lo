@@ -58,7 +58,7 @@ RUN fetch_commit.sh https://github.com/Livox-SDK/Livox-SDK2.git ${LIVOX_SDK2_COM
     && cmake --build /tmp/livox_sdk2/build -j${BUILD_JOBS} \
     && cmake --install /tmp/livox_sdk2/build && ldconfig && rm -rf /tmp/livox_sdk2
 
-# Underlay: GTSAM 4.3.0 (same commit and core flags as the GPS-denied workspace) and the
+# Underlay: GTSAM 4.3.0 (pinned commit, see GTSAM_COMMIT) and the
 # Livox ROS driver (CustomMsg). gtsam_unstable is not needed by STRIDE and stays off.
 ARG GTSAM_COMMIT=71a25ca36c084cbad1f872e812d6d97fbadfdb05
 # tag 4.3.0

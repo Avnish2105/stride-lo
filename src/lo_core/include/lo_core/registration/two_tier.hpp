@@ -1,4 +1,4 @@
-// Two-tier registration target for the long map (docs/design/long_map.md, DECISIONS I53).
+// Two-tier registration target for the long map (docs/long_map.md, DECISIONS I53).
 // Association (long_map.association): recent_first (long voxels only where the recent fine map has
 // no neighbour within the gate), nearest (closest voxel mean of either tier) or long_first (a
 // usable long voxel wins, like a persistent map). Long voxels carry their age-aware extra

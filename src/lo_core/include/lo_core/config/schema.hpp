@@ -250,7 +250,7 @@ void visitParams(Config & c, Visitor & v)
   v.number("map.guard_scale", c.map.guard_scale, 0.0, 100.0, "Old-map guard Σ scale");
   v.number("map.guard_fail_trans", c.map.guard_fail_trans, 0.0, 100.0, "Guard failed: Σ trans [m]");
   v.number("map.guard_fail_rot_deg", c.map.guard_fail_rot_deg, 0.0, 180.0, "Guard failed: Σ rot [deg]");
-  // ---- long map (opt-in, docs/design/long_map.md) ----
+  // ---- long map (opt-in, docs/long_map.md) ----
   v.boolean("long_map.enable", c.long_map.enable, "Use the safety-checked long-lived map tier");
   v.number("long_map.horizon", c.long_map.horizon, 1.0, 3600.0, "Long-map memory [s]");
   v.number("long_map.voxel", c.long_map.voxel, 0.05, 5.0, "Long-map leaf [m]");

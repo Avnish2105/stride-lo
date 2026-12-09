@@ -15,7 +15,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 
-# GTSAM stays out of lo_core (CLAUDE.md rule 4): this package is the only place it is used.
+# GTSAM stays out of lo_core (CONTRIBUTING.md rule 4): this package is the only place it is used.
 add_library(lo_gtsam_adapter SHARED src/adapter.cpp)
 target_include_directories(lo_gtsam_adapter PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

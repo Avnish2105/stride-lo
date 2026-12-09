@@ -1,0 +1,81 @@
+# Benchmarks
+
+STRIDE emits relative-pose factors, not a fused pose. To compare it with odometry systems
+such as FAST-LIO2 and KISS-ICP, its factors are chained into a trajectory (or fused by the
+reference GTSAM backend where stated) and scored with the same tools and ground truth as
+the other methods. Every number below is from one x86 laptop, 2 threads per method, one job
+at a time unless noted. Scoring code: `src/lo_tools/scripts/trajmath.py` (unit-tested), driven
+by `benchmark.py` and `evaluate.py`.
+
+What STRIDE reports that the others do not: a calibrated 6×6 covariance per factor, checked
+by NEES against ground truth, and **false accepts** (factors whose error is outside
+their own Σ, NEES > 40). The design goal is zero STRIDE-caused false accepts, at the price of
+dropping some factors.
+
+## GrandTour (ANYmal D, Livox Mid-360, 31 missions)
+
+Real legged-robot data with 6-DoF ground truth from the
+[GrandTour dataset](https://grand-tour.leggedrobotics.com) (ETH RSL). 31 missions have clean
+ground truth (missions where independent references disagree were excluded before tuning).
+Config: [`anymal_d_grandtour.yaml`](../src/lo_ros/config/anymal_d_grandtour.yaml). Bags are
+converted with `grandtour_convert.py`.
+
+Inputs to STRIDE: Mid-360 points, the Mid-360's internal gyro (deskew, seed, rejection only),
+and the robot's own leg+IMU state estimate as a *translation seed and witness*. These inputs
+can reject a match or widen Σ. They never enter the factor's value.
+
+| | STRIDE (current defaults) | FAST-LIO2 (published Mid-360 config) |
+|---|---|---|
+| ATE per mission, geometric mean ratio STRIDE / FAST-LIO2 | 1.06× | 1.00× |
+| Missions where STRIDE has the lower ATE | 13 of 27 | 14 of 27 |
+| Missions diverged (ATE > 10 m) | 0 | 4 |
+| Median translation error over 0.1 s | 5.8 mm | 11.3 mm |
+| STRIDE-caused false accepts | 0 | – |
+| Mean NEES (median over missions, 6-DoF; 6 = perfectly calibrated) | 0.63 (conservative) | – |
+
+The ratio and the win count use the 27 missions where FAST-LIO2 does not diverge.
+
+Known losses: on KAEB-1, KAEB-3, HEAP-1 and SBB-1/2, FAST-LIO2 is clearly better. The causes
+are a small along-track scale bias in long featureless stretches (KAEB) and a slide on a
+degenerate platform (SBB-1). In both cases Σ was honest about the doubt, so these produced
+no false accepts.
+
+## RTK-SLAM (handheld Mid-360, surveyed checkpoints)
+
+The University of Stuttgart [RTK-SLAM dataset](https://rtk-slam-dataset.github.io/) (CC BY 4.0).
+Ground truth is 87 surveyed checkpoints, so the metric is the dataset's own SE3 checkpoint RMSE
+(one rigid alignment). The baselines are the dataset's published trajectories. FAST-LIO-SAM and
+OKVIS2-X are full SLAM / visual-inertial systems with loop closure. STRIDE is drift-only LiDAR
+odometry. Config: [`rtk_slam_handheld.yaml`](../src/lo_ros/config/rtk_slam_handheld.yaml),
+scorer `rtk_slam_eval.py`.
+
+| sequence | FAST-LIO-SAM | OKVIS-LVIG | OKVIS-VIG | STRIDE |
+|---|---|---|---|---|
+| Construction 1 (0.48 km) | 0.220 | 0.227 | 0.579 | 0.242 |
+| Construction 2 (0.39 km) | 0.089 | 0.081 | 0.511 | **0.065** |
+| Stadtgarten 1 (1.04 km) | 0.065 | 0.060 | 0.185 | 2.997 |
+| Stadtgarten 2 (0.46 km) | 0.077 | 0.080 | 0.831 | 5.367 |
+
+SE3 checkpoint RMSE [m], measured with an earlier STRIDE version (2026-12-03).
+
+**Known limitation (park sequences):** the clock-health check reads the scan end from the last
+*valid* point. When the handheld unit tilts toward open sky, the last returns of a Mid-360
+scan are missing. The apparent scan end then moves by about 18 ms, so the check rejects scans
+for seconds at a time. The debug trajectory carries a seed prediction through these gaps,
+and a wrong carry-over offsets everything after it. In a fused system the backend bridges
+the gaps with its own sensors. Between the gaps, most checkpoint-to-checkpoint legs are
+accurate to a few cm.
+
+## Simulation (ANYmal C, emulated Mid-360, 25 runs)
+
+Gazebo runs of a trotting ANYmal C (outdoor yard, rough terrain), with 1 kHz ground truth.
+STRIDE's RPE over 10 m is 0.14 % (FAST-LIO 0.26 % on the same segments), with 0 false accepts.
+These bags are not public. The synthetic suite in `lo_synth` (13 scenarios including 11 fault
+cases) runs in CI and gives 0 false accepts.
+
+## Timing
+
+On an x86 laptop with 2 threads, the median is about 10 ms and p99 about 20–55 ms per scan,
+depending on map size. Jetson Orin timing on real Mid-360 data is not yet measured. The 1 km
+persistent map (on by default) has rare re-bin spikes. Set `map.persistent: false` for a
+lower, flatter p99 on small CPUs.

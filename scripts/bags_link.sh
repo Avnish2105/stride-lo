@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Prepare data/bags (gitignored), the host path mounted read-only at /data/bags by the
 # devcontainer (initializeCommand) and by scripts/dc. Bags are optional:
-#   STRIDE_BAGS_DIR set                         -> data/bags links to it
-#   ~/GPS-denied_State_estimation_Qudrapad/rosbags exists -> data/bags links to it
-#   neither                                     -> data/bags is an empty directory
+#   STRIDE_BAGS_DIR set   -> data/bags links to it
+#   an existing link      -> kept
+#   otherwise             -> data/bags is an empty directory
 # A non-empty real data/bags directory (bags copied in by hand) is left alone.
 # Idempotent; host side only (no-op inside the container).
 set -euo pipefail
@@ -13,9 +13,6 @@ link="$ws/data/bags"
 mkdir -p "$ws/data"
 
 src="${STRIDE_BAGS_DIR:-}"
-if [[ -z "$src" && -d "$HOME/GPS-denied_State_estimation_Qudrapad/rosbags" ]]; then
-  src="$HOME/GPS-denied_State_estimation_Qudrapad/rosbags"
-fi
 
 # an empty real dir is our own earlier fallback: replace it if a source has appeared since
 [[ -n "$src" && -d "$link" && ! -L "$link" ]] && rmdir "$link" 2>/dev/null || true
@@ -29,6 +26,8 @@ elif [[ -n "$src" ]]; then
   src="$(cd "$src" && pwd)"
   [[ "$src" == "$link" ]] || ln -sfn "$src" "$link"
   echo "bags_link: /data/bags <- $src"
+elif [[ -L "$link" && -d "$link" ]]; then
+  echo "bags_link: /data/bags <- $(readlink "$link") (existing link, unchanged)"
 else
   [[ -L "$link" ]] && rm -f "$link"
   mkdir -p "$link"

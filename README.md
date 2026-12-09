@@ -1,125 +1,79 @@
 # stride-lo
 
-STRIDE: integrity-checked LiDAR odometry for quadruped robots in GPS-denied environments.
-Livox Mid-360 in, IMU-free relative-pose factors (`lo_msgs/LoFactor`: T_ij in the base frame,
-a 6×6 Σ in GTSAM `[rx ry rz tx ty tz]` order, health, flags) out, for a GTSAM backend.
-Continuous-time deskew, coarse-to-fine GICP, Hessian degeneracy handling, NEES-checked
-covariance, a health state machine, and industrial hardening (lifecycle, watchdogs, black box,
-zero allocations, deterministic replay). ROS 2 Jazzy, CPU-only, Jetson Orin target.
+**Integrity-checked LiDAR odometry factors for your own state estimator.**
 
-- Spec: [docs/DESIGN.md](docs/DESIGN.md) (from `docs/design/*.pdf`)
-- Decisions and interpretations: [docs/DECISIONS.md](docs/DECISIONS.md)
-- Plan, status and results: [docs/PLAN.md](docs/PLAN.md)
-- How it is built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Bringing it up on a robot: [docs/TUNING.md](docs/TUNING.md)
-- **Using it in your own stack: [docs/INTEGRATION.md](docs/INTEGRATION.md)**
+STRIDE turns a LiDAR (Livox Mid-360 today) into a stream of relative-pose measurements for
+the estimator you already run, whether a factor graph or a filter. Each measurement carries a
+calibrated 6×6 covariance, a health value and the directions the scene cannot observe. It
+contains no IMU information, so your backend can fuse its own IMU, legs, wheels or cameras
+without double counting. STRIDE is built to be **never confidently wrong**. When a check fails,
+it drops the factor or widens Σ in the doubtful directions. It never emits a tight wrong
+measurement.
 
-## Results (GPS-denied sim bags, 25 runs, outdoor yard + rough terrain, trotting ANYmal C)
+ROS 2 Jazzy · C++17 · CPU-only (2 threads) · x86 and arm64 (Jetson Orin) · Apache-2.0
 
-| | STRIDE | FAST-LIO (same segments) |
+## What you get
+
+- **`lo_msgs/LoFactor`**: `T_ij` between two of *your* node times (base frame), a 6×6 Σ in
+  `[rx ry rz tx ty tz]` order (right perturbation, GTSAM `Pose3` convention), health
+  (`OK` / `DEGRADED` / `LOW_CONFIDENCE`), degenerate directions, chain id and reason flags.
+- Node times on request (`lo_msgs/NodeRequest`): the scan is deskewed to exactly your
+  timestamp. Alternatively, an overlap-based keyframe mode.
+- The pipeline:
+  - continuous-time deskew;
+  - coarse-to-fine GICP on a 1 km persistent map with moving-object handling;
+  - Hessian degeneracy detection;
+  - NEES-calibrated covariance;
+  - a health state machine (INIT / TRACKING / DEGRADED / LOST / RECOVERING).
+- Production hardening:
+  - a lifecycle node and supervisor, watchdogs and a black-box recorder;
+  - zero heap allocations per scan;
+  - bit-identical deterministic replay;
+  - a synthetic fault suite in CI.
+
+| | FAST-LIO2 | KISS-ICP | STRIDE |
+|---|---|---|---|
+| Output | fused pose (LiDAR + IMU) | LiDAR-only pose | relative-pose factors for *your* estimator |
+| IMU in the output | yes | no | no (gyro only deskews, seeds and rejects) |
+| Covariance | not calibrated | none | NEES-calibrated, inflated along unobservable axes |
+| Integrity signal | none | none | per-factor health, reason flags; failed checks drop the factor or widen Σ |
+
+## Results
+
+The full tables, methods and known losses are in [docs/benchmarks.md](docs/benchmarks.md).
+
+| Dataset | STRIDE | Reference |
 |---|---|---|
-| RPE over 10 m (mean of bags) | **0.125 %** (0.085–0.154 %) | 0.255 % |
-| Rotation | **0.0081 °/m** | 0.0230 °/m |
-| Availability (graph-node requests answered) | 0.999 | – |
-| False accepts (NEES > 40) | **0** | – |
-| LOST events | 0 | – |
-| Mean NEES (6-DoF) | 2.2 (conservative) | – |
-| Timing, x86 laptop, 2 threads | median 10.6 ms, p99 19.8 ms | – |
+| GrandTour, 31 real ANYmal D missions (Mid-360) | ATE 1.06× FAST-LIO2's (geo-mean per mission); 0.1 s error 5.8 mm (FAST-LIO2 11.3 mm); 0 diverged (FAST-LIO2: 4); 0 false accepts | FAST-LIO2, published config |
+| RTK-SLAM, handheld Mid-360 (construction sequences) | 0.242 / 0.065 m checkpoint RMSE | FAST-LIO-SAM 0.220 / 0.089 m |
+| Synthetic fault suite (13 scenarios, 11 faults) | 0 false accepts | – |
 
-Evaluated against the bags' 1 kHz ground truth, with node requests at the estimator's keyframe
-times. Synthetic suite (13 scenarios incl. the 11 fault cases): 0 false accepts.
+STRIDE has been validated on recorded real data and in simulation. It has not yet run live on a
+robot in the field, and Jetson Orin timing on real scans is still open.
 
-## Integrating into your stack
+## Quick start
 
-STRIDE is **not a drop-in FAST-LIO replacement**. It emits relative-pose factors for *your*
-factor-graph backend; it does not publish a fused pose (its `~/odometry` is debug only). Wiring:
-your backend publishes `lo_msgs/NodeRequest` at each node time and adds each `LoFactor` as a
-`BetweenFactor<Pose3>` via `lo_gtsam_adapter`. No backend yet: `lo_graph_demo` gives a pose.
-Start from [docs/INTEGRATION.md](docs/INTEGRATION.md), the robot file template
-[`src/lo_ros/config/robot_template.yaml`](src/lo_ros/config/robot_template.yaml) and the
-out-of-tree consumer [`examples/minimal_backend`](examples/minimal_backend)
-(`scripts/check_consumer.sh` builds and runs it against an installed stride-lo).
-Validated on simulated data only so far: real Mid-360 tuning and Orin timing are still open.
-
-## Build and test
-
-The host needs only Docker. Everything runs in the `stride-lo:dev` image (Jazzy, GTSAM 4.3.0,
-Livox SDK2 + driver, Sophus, Gazebo Harmonic) through `scripts/dc`. The repo is mounted at its
-own path; bags are mounted read-only at `/data/bags` (`STRIDE_BAGS_DIR`).
+The host needs only Docker:
 
 ```bash
+git clone https://github.com/Avnish2105/stride-lo && cd stride-lo
 scripts/dc build dev
-scripts/dc run --rm dev scripts/build.sh                      # Release, -Wall -Werror
-scripts/dc run --rm dev scripts/test.sh                       # 62 tests, parallel ctest
-scripts/dc run --rm dev scripts/test.sh --quick               # skip the slow fault suite
-scripts/dc run --rm dev scripts/build.sh --packages-select lo_core   # any colcon selection
-scripts/dc run --rm dev scripts/build.sh --sanitizer=address  # also undefined | thread
+scripts/dc run --rm dev scripts/build.sh
+scripts/dc run --rm dev scripts/test.sh --quick
 ```
 
-Inside the dev container drop the `scripts/dc run --rm dev` prefix. colcon options shared by
-the scripts and a bare `colcon build` (Ninja, ccache, symlink install, quiet output) are in
-`colcon_defaults.yaml`; `VERBOSE=1` shows full build/test output.
-
-## Demo: buttons in VS Code
-
-**Claude Code in the container** uses your laptop's `~/.claude` and `~/.claude.json` (bind-mounted
-by the devcontainer and `scripts/dc`; `scripts/claude_home.sh` creates them if missing), so the
-login, session history, plans and memory survive container rebuilds. Each user mounts their own:
-no credentials are in the repo, and a first-time user logs in once.
-
-Open the repo in the dev container (VS Code: **Reopen in Container**). The status bar then has
-five buttons (from `.vscode/tasks.json`, also under *Terminal → Run Task*):
-
-| Button | What it does |
-|---|---|
-| ▶ Launch | starts the shared screen, opens it in your browser and opens the launcher window there (builds the workspace first if needed) |
-| 🔨 Build | `scripts/build.sh` |
-| ✓ Test | `scripts/test.sh` |
-| 🖥 Screen | opens the shared screen in the browser |
-| ■ Stop | stops the running launch (Gazebo, RViz, STRIDE); `scripts/stop_all.sh --screen` also closes the screen |
-
-**The shared screen.** Gazebo, RViz and the launcher window run on a virtual display in the
-container (`scripts/screen`: Xvfb `:99` → x11vnc → noVNC). You watch and use it in a browser tab at
-http://localhost:6080 (VS Code forwards the port). Claude sees the same screen with
-`scripts/screen shot [all|rviz|gazebo|launcher]`. Nothing draws on your real desktop, and no GPU is
-needed (Mesa llvmpipe).
-
-The launcher window has every option:
-
-- **Simulation**: scenario (`crowd room warehouse corridor open_field stairs turn180`), seed,
-  rate, Gazebo world, Gazebo window, RViz, STRIDE + GTSAM graph demo, record a bag (into `data/`).
-  No recorded data is needed: `lo_sim` generates the Mid-360 scans, the IMU and ground truth live.
-- **Replay a bag**: pick a bag directory. Robot, ground-truth topic and IMU topic are filled in from
-  its `metadata.yaml`. STRIDE runs live on it, and the bag's own recorded STRIDE outputs are not
-  replayed.
-
-**Launch** starts everything. **Stop** (in the window or the status bar) stops `ros2 launch`
-and the recorder first (SIGINT), so nodes shut down in order and a recorded bag is finalised,
-then anything left in the process group (SIGKILL only if it hangs), so nothing keeps running.
-
-What RViz shows (fixed frame `world`, camera follows the robot):
-
-| Layer | Meaning |
-|---|---|
-| green path | ground truth |
-| orange path | STRIDE LiDAR odometry (debug output, aligned to ground truth at the first pose) |
-| blue path | GTSAM graph built from STRIDE's factors (`lo_graph_demo`) |
-| coloured cloud | STRIDE's local map, coloured by height |
-| white points | the current deskewed scan |
-| robot model | the rig at STRIDE's pose (legs from `/joint_states`) |
-| text above the robot | STRIDE state, factor health, active flags, distance to ground truth |
-
-Gazebo shows the same scene: grey/brown static geometry, blue cylinders = people, orange box
-= the rig, camera following it. Gazebo is display only. The rig's clock drives everything, and
-Gazebo follows it (DECISIONS I37), so a slow Gazebo window can't disturb STRIDE.
-
-Without the launcher, the same thing by hand (in the container):
+Try it without any data: a simulated rig (generated Mid-360 scans, IMU and ground truth),
+STRIDE, a demo GTSAM backend and RViz:
 
 ```bash
-scripts/screen start && export DISPLAY=:99
-ros2 launch lo_sim sim.launch.py scenario:=crowd                    # Gazebo + RViz + STRIDE
-ros2 launch lo_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz only
+scripts/screen start && export DISPLAY=:99        # in the container; view at http://localhost:6080
+ros2 launch lo_sim sim.launch.py scenario:=crowd gazebo:=false
 ```
+
+Then wire it into your own estimator by following [docs/INTEGRATION.md](docs/INTEGRATION.md),
+starting from the robot template
+[`src/lo_ros/config/robot_template.yaml`](src/lo_ros/config/robot_template.yaml) and the
+out-of-tree consumer [`examples/minimal_backend`](examples/minimal_backend).
 
 ## Run
 
@@ -145,58 +99,39 @@ respawn, default true); `sim.launch.py` takes
 ## Evaluate
 
 ```bash
-ros2 run lo_tools lo_replay --bag BAG --robot anymal_c --out out \
-    --requests-from /estimator/odometry_keyframe --request-latency 0.005 --gt /sim/raw/odom
-ros2 run lo_tools evaluate.py out --gt /sim/raw/odom --kappa 20
-ros2 run lo_tools bag_suite.py results /data/bags/batch_1118/outdoor_yard   # table of a bag set
-ros2 run lo_tools live_check.sh BAG live_out 60                             # live node + demo graph
+# offline, deterministic: run the pipeline over a bag (requests at 10 Hz on IMU stamps)
+ros2 run lo_tools lo_replay --bag BAG --robot ROBOT --out out \
+    --requests-imu /livox/imu --request-rate 10 --gt GT_TOPIC
+ros2 run lo_tools evaluate.py out --gt GT_TOPIC        # RPE, NEES, false accepts, availability
+ros2 run lo_tools bag_suite.py results BAG1 BAG2 ...    # one table over a set of bags
+ros2 run lo_tools benchmark.py BENCH_DIR                # compare methods from TUM files
 ```
 
-## Scripts and tools
+## Documentation
 
-| Command | What it does |
+| | |
 |---|---|
-| `scripts/dc` | `docker compose` wrapper (host side): mounts the repo at its own path, bags from `STRIDE_BAGS_DIR` at `/data/bags` (read-only), runs as your uid. `dc build dev`, `dc run --rm dev <cmd>`. |
-| `scripts/build.sh` | colcon Release build (Ninja + ccache, `colcon_defaults.yaml`) with `-Wall -Werror`; `--sanitizer=address\|undefined\|thread` builds into `build_<san>/`; extra args go to colcon. Applies the small_gicp patches first. |
-| `scripts/test.sh` | `colcon test` (ctest `-j TEST_JOBS`, default 4) + results for the Release or a sanitizer build; `--quick` skips tests labelled `slow`. |
-| `scripts/check_consumer.sh [BAG]` | builds `examples/minimal_backend` in a fresh workspace against `install/` (proves the package exports); with a bag, runs it live against `stride_lo` and checks the factors. |
-| `scripts/tidy.sh` | clang-tidy over STRIDE's own C++ (needs `compile_commands.json` from a build). |
-| `scripts/patch_small_gicp.sh` | copies the pristine `src/third_party/small_gicp` to `.stride_patched/` and applies `patches/small_gicp/*.patch` (called by `build.sh`). |
-| `scripts/vendor_small_gicp.sh [tag]` | re-vendors upstream small_gicp (default `v1.0.1`). |
-| `scripts/launcher` | ▶ Launch button: shared screen + the launcher window on it (builds first if needed). |
-| `scripts/screen` | the shared screen: `start`, `stop`, `status`, `url`, `shot [all\|rviz\|gazebo\|launcher]`. |
-| `scripts/stop_all.sh` | ■ Stop button: stops the running launch; `--screen` also closes the screen. |
-| `stride_launcher.py` | the launcher window itself. |
-| `lo_viz.py` (lo_sim) | RViz helper: aligns LO/graph to ground truth, paths, robot TF, status text. Viz only. |
-| `lo_replay` | runs the pipeline over a bag offline, deterministic, writes an output bag + `summary.json`. |
-| `lo_synth_bag <scenario> <out>` | writes a synthetic scenario as an MCAP bag with the real drivers' topics. |
-| `lo_synth_run suite` | the 13 synthetic scenarios incl. 11 fault cases, no ROS graph needed. |
-| `evaluate.py OUT` | RPE, NEES, false accepts, availability against ground truth (`--plot`, `--json`). |
-| `bag_suite.py OUT BAG...` | replay + evaluate a set of bags into one `SUITE.md` table. |
-| `fault_inject.py IN OUT --fault ...` | IMU dropout, clock jump, PTP drift, point dropout, blocked lens, leg points, vibration. |
-| `run_fault_suite.sh [BAG]` | synthetic fault suite, plus every injectable fault on a bag; fails on any false accept. |
-| `soak.py --hours H` | long synthetic run; fails if memory grows more than 5 %. |
-| `time_offset.py OUT BAG` | estimates `imu.time_offset` without ground truth. |
-| `live_check.sh BAG [OUT] [S]` | live end to end: bag play → node + graph demo → record → evaluate. |
-
-`lo_tools` entries run as `ros2 run lo_tools <name>`; `lo_synth_run` is on `PATH` after `source install/setup.bash`.
-
-## Data
-
-Two sources: the synthetic simulator (`lo_synth`, `lo_sim`) and recorded/simulated bags from the
-GPS-denied estimator project (25 trotting ANYmal C runs, used for the results above). Bags are
-optional and not in git. `scripts/bags_link.sh` (run by `scripts/dc` and by the devcontainer's
-`initializeCommand`) makes `data/bags` a link to `STRIDE_BAGS_DIR`, or to
-`~/GPS-denied_State_estimation_Qudrapad/rosbags` if that exists, or an empty directory otherwise
-(you can also copy bags into `data/bags`); it is mounted read-only at `/data/bags`, so the
-container starts on a fresh clone either way. `data/` is gitignored local scratch: replay
-outputs, `SUITE.md`/`*.eval.json` results of suite runs, sweep and kappa runs, and build/test
-logs. Nothing in the repo needs it.
+| [INTEGRATION.md](docs/INTEGRATION.md) | inputs, outputs, factor semantics, consuming factors in a backend, new-robot checklist |
+| [TUNING.md](docs/TUNING.md) | bringing it up on a new robot: frames, time offsets, κ, degeneracy, Jetson |
+| [benchmarks.md](docs/benchmarks.md) | GrandTour, RTK-SLAM and simulation results, with methods and known losses |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | packages, the life of one scan, state machine, where to change what |
+| [DESIGN.md](docs/DESIGN.md) | the specification |
+| [DECISIONS.md](docs/DECISIONS.md) | design decisions and their reasons (the `D#` / `I#` ids cited in the code) |
+| [development.md](docs/development.md) | build, tests, dev container, simulator, tools |
 
 ## Layout
 
-`src/lo_core` (pipeline, ROS-free), `src/lo_msgs`, `src/lo_ros` (node, supervisor, configs,
-launch), `src/lo_gtsam_adapter`, `src/lo_synth` (simulator), `src/lo_tools`, `src/lo_sim`,
-`src/third_party/small_gicp` (pristine; patches in `patches/`), `docker/`, `scripts/`, `docs/`.
+| Path | |
+|---|---|
+| `src/lo_core` | the pipeline: ROS-free C++17 (Eigen, Sophus, small_gicp, OpenMP) |
+| `src/lo_msgs` | `LoFactor`, `NodeRequest` |
+| `src/lo_ros` | lifecycle node, supervisor, configs, launch files |
+| `src/lo_gtsam_adapter` | reference consumer: `LoFactor` → `BetweenFactor<Pose3>`, demo iSAM2 backend |
+| `src/lo_lio_example` | example LiDAR-inertial GTSAM backend built on STRIDE factors |
+| `src/lo_synth`, `src/lo_sim` | ROS-free synthetic simulator and fault suite; Gazebo rig |
+| `src/lo_tools` | deterministic replay, evaluation, fault injection, benchmark scoring |
+| `src/third_party/small_gicp` | vendored upstream, unmodified (patches in `patches/`) |
 
-License: Apache-2.0 (small_gicp: MIT).
+## License
+
+Apache-2.0. small_gicp is MIT.

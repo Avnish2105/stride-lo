@@ -1,7 +1,6 @@
 // lo_sim::KinematicRig: gz-sim system that moves the rig model (`stride_rig`) and the crowd
 // (`walker_<i>`) exactly along the lo_synth scenario, so the Gazebo view, the analytic sensors
-// of lo_sim_rig and the ground truth agree. No physics acts on them (kinematic rig, like the
-// GPS-denied robot).
+// of lo_sim_rig and the ground truth agree. No physics acts on them (kinematic rig).
 // Time: lo_sim_rig owns the clock (DECISIONS I37). Its ROS /clock is bridged to the gz topic
 // `clock_topic` (default /stride/scenario_clock) and the poses follow that time (scenario time =
 // clock - start_delay). Gazebo is display only: a slow GUI makes the view lag, never the data.

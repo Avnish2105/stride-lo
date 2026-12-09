@@ -1,7 +1,6 @@
 // Mid-360-like non-repetitive scan pattern (an approximation, not Livox's proprietary one):
 // fixed 200 kHz emission, 4 interleaved lines, 360 deg azimuth, -7..+52 deg elevation,
-// mutually incommensurate frequencies so every frame lands somewhere new. Same construction as
-// the GPS-denied repo's emulator (sim_sensors/livox_pattern.hpp, documented in its README).
+// mutually incommensurate frequencies so every frame lands somewhere new.
 #pragma once
 
 #include <cmath>

@@ -1,12 +1,12 @@
 # Long map: a safety-checked, long-lived local map (opt-in)
 
 Status: implemented on `feat/long-map-300s`, **off by default** (`long_map.enable: false`).
-Decision record: DECISIONS I53. Measurements: `benchmarks/grandtour/LIO_REPORT.md` §7.
+Decision record: [DECISIONS.md](DECISIONS.md) I53.
 
 ## 1. Why
 STRIDE's map forgets a place 30 s after it was last matched (`map.ttl`). On GrandTour that is
 the main remaining gap to FAST-LIO2: heading drift (0.66°/100 m) turns into position error because
-nothing anchors a revisit (LIO_REPORT §1). Making the map live longer (`map.ttl` 300 s) closes
+nothing anchors a revisit. Making the map live longer (`map.ttl` 300 s) closes
 the gap (raw ATE 0.310 → 0.223 m) but breaks the safety rule (I52):
 - **moving objects** (trains, crowds) stay in the map and are matched later;
 - **stale drift**: the old map was built at a pose that has since drifted; matching it gives a
@@ -84,14 +84,14 @@ with `enable: false` no long-map code runs and output is bit-identical (tested).
 - **Gain 0.05, clamp 2 mm / 0.02°** (first 0.25, 5 mm / 0.05°): on GrandTour the per-scan disagreement
   between the tiers is ≈ 5 mm / 0.04° (p50) of registration noise, against ≈ 0.1 mm/scan of real drift.
   A large gain feeds that noise into the pose and, through S8, into the recent map; the result was
-  more REJECT/LOST on the marginal stretches (SBB-1 station, ETH-1). Tuning log: LIO_REPORT §7.
+  more REJECT/LOST on the marginal stretches (SBB-1 station, ETH-1).
 - **`drift_weight`** (new): D1 as independent per-voxel variance hides a rigid drift from the long
   registration (old voxels hardly pull). Lower values gave the long map more pull and more drift
-  removal on the tuning set, but also false accepts and a lost track (LIO_REPORT §7); default stays 1.
+  removal on the tuning set, but also false accepts and a lost track; default stays 1.
 - **Blacklisting on disagreement**: a rigidly shifted submap that dominates the match is
   self-consistent, so its residuals look fine; only the comparison with T_r (no convergence,
   motion prior, χ²) can see it.
 
 ## 6. Cost
 One extra NN pass (overlap, 4000 points) + ≤ 8 GN iterations on ≤ 4000 points + 512 DDA rays per
-scan. Measured per-scan p50/p99 and peak RSS: LIO_REPORT §7.
+scan. Measured on GrandTour (x86): per-scan p50/p99 8.2/20.8 → 11.1/26.0 ms, peak RSS +77 MB.

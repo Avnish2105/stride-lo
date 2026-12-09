@@ -45,9 +45,6 @@ install(PROGRAMS
   scripts/rtk_slam_eval.py
   scripts/stride_launcher.py
   scripts/grandtour_convert.py
-  scripts/grandtour_dashboard.py
-  scripts/grandtour_pipeline.py
-  scripts/grandtour_triage.py
   DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)

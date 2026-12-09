@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The shared STRIDE screen: a virtual display (Xvfb :99) in the dev container that Gazebo and
-# RViz draw on. You watch / use it in a browser (noVNC, port 6080, forwarded by VS Code); Claude
-# takes screenshots of the same display. Nothing touches your real desktop.
+# RViz draw on. You watch / use it in a browser (noVNC, port 6080, forwarded by VS Code);
+# `shot` saves screenshots of the same display. Nothing touches your real desktop.
 #
 #   scripts/screen start              start (idempotent), print the URL
 #   scripts/screen stop | status

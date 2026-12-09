@@ -14,7 +14,7 @@ supplies /tf_static for --body-frame.
 frame): a factor whose i is the previous factor's j, in the same chain, continues the segment;
 anything else (chain break, a gap with no factor) starts a new one. The output has a 9th column,
 the segment id (trajmath.read_segmented_tum). This scores STRIDE on what it emits, never on the
-debug odometry's carry-over through gaps (benchmarks/grandtour/README.md, tiers A/B).
+debug odometry's carry-over through gaps.
 """
 import argparse
 import os

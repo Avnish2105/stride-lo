@@ -2,7 +2,7 @@
 # STRIDE LO launcher (VS Code status bar "STRIDE: Launch", or run it in the dev container):
 # starts the shared screen (scripts/screen) and opens the launcher window on it, where you pick
 # simulation or bag replay, Gazebo / RViz / record, and press Launch. Watch and use it in the
-# browser tab (http://localhost:6080, opened for you); Claude sees the same screen.
+# browser tab (http://localhost:6080, opened for you); `scripts/screen shot` captures it.
 # Builds the workspace first if it is missing. Log: data/launcher.log.
 set -eo pipefail
 ws="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"

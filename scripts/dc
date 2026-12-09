@@ -26,8 +26,13 @@ ws="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export STRIDE_WS="$ws"
 export STRIDE_UID="${STRIDE_UID:-$(id -u)}"
 export STRIDE_GID="${STRIDE_GID:-$(id -g)}"
-"$ws/scripts/bags_link.sh" >&2   # data/bags -> STRIDE_BAGS_DIR / GPS-denied rosbags / empty
+"$ws/scripts/bags_link.sh" >&2   # data/bags -> STRIDE_BAGS_DIR or an empty dir
 export STRIDE_BAGS_DIR="$ws/data/bags"
-"$ws/scripts/claude_home.sh" >&2   # host ~/.claude, ~/.claude.json -> mounted in dev
 mkdir -p "$ws/data" "$ws/.ccache"
-exec docker compose -f "$ws/docker/compose.yml" "$@"
+files=(-f "$ws/docker/compose.yml")
+# optional personal overrides (gitignored), e.g. extra mounts for the dev service
+if [[ -f "$ws/docker/compose.local.yml" ]]; then
+  files+=(-f "$ws/docker/compose.local.yml")
+  [[ -x "$ws/docker/compose.local.sh" ]] && "$ws/docker/compose.local.sh" >&2
+fi
+exec docker compose "${files[@]}" "$@"

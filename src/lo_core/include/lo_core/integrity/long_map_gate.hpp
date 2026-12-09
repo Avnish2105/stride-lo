@@ -1,4 +1,4 @@
-// Long-map safety gate (docs/design/long_map.md §4, DECISIONS I53): decides per scan whether
+// Long-map safety gate (docs/long_map.md §4, DECISIONS I53): decides per scan whether
 // the two-tier result may move the recent-only pose T_r, by how much, and with what extra Σ.
 // Every check can only fall back to T_r / Σ_r (today's answer). The watchdog flushes the long
 // map when its disagreement or failure rate is too high. No IMU information is used anywhere.

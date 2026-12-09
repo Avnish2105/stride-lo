@@ -1,4 +1,4 @@
-# ANYmal C in the GPS-denied repo's Gazebo sim (and its recorded bags). Mid-360 at the front,
+# ANYmal C in a Gazebo sim with an emulated Mid-360 (and its recorded bags). Mid-360 at the front,
 # on its side, dome forward, 20 deg down (base -> livox_frame: 0.60 0 0.08, rpy 0 110 0): the
 # legs are out of view, so the self-filter needs only the body box.
 stride_lo:

@@ -10,7 +10,7 @@
 //  * optional leg odometry (relative base motion between nodes) as a BetweenFactor (ablation);
 //  * gtsam::IncrementalFixedLagSmoother keyed by node time, single-threaded, deterministic.
 //
-// The IMU never enters the LoFactor (CLAUDE.md rule 1): STRIDE's factor is IMU-free, the fusion
+// The IMU never enters the LoFactor (CONTRIBUTING.md rule 1): STRIDE's factor is IMU-free, the fusion
 // with the IMU happens here, in the consumer.
 //
 // Clock: node times are the NodeRequest stamps (= STRIDE's factor stamps, the LiDAR clock). An

@@ -46,3 +46,10 @@ log_*/
 compile_commands.json
 .claude/
 sim_*_20[0-9][0-9]*/
+
+# private R&D material and local agent notes (not part of the public tree)
+research/
+CLAUDE.md
+.devcontainer/local/
+docker/compose.local.yml
+docker/compose.local.sh

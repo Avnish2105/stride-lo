@@ -303,7 +303,7 @@ def segment_rmse(est, m):
 # linked by the method's own motion estimate. A STRIDE chain of factors is one segment (built from
 # the factors, never from the debug odometry); another library's trajectory is split at time gaps.
 # Scoring never crosses a segment boundary with the method's own estimate (tier A), and fills the
-# boundaries with the SAME bridge motion for every method (tier B). benchmarks/grandtour/README.md.
+# boundaries with the SAME bridge motion for every method ("bridged" scoring).
 
 def read_segmented_tum(path, max_gap_ns=200_000_000):
     """TUM file -> list of Trajectory segments. A 9th column, when present, is the segment id

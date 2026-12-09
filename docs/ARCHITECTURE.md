@@ -2,7 +2,8 @@
 
 The one page to read first. It answers *what is this, how do the parts fit, where does a change
 go*. The spec is [DESIGN.md](DESIGN.md); every interpretation of it is in
-[DECISIONS.md](DECISIONS.md) (D*, I1–I52); phase history and numbers are in [PLAN.md](PLAN.md).
+[DECISIONS.md](DECISIONS.md) (the `D#` / `C#` / `I#` ids cited in the code); results are in
+[benchmarks.md](benchmarks.md).
 
 ## 1. What STRIDE is, in one picture
 
@@ -34,7 +35,7 @@ backend wraps it as `BetweenFactor<Pose3>` (`lo_gtsam_adapter` does exactly that
 
 ## 2. The three invariants that shape everything
 
-Most of the odd-looking code exists to protect one of these (full list: CLAUDE.md hard rules).
+Most of the odd-looking code exists to protect one of these (full list: the hard rules in [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
 | Invariant | What it forces in the code |
 |---|---|
@@ -108,7 +109,7 @@ Where each stage lives (`src/lo_core/`):
 | S6 GICP (small_gicp factor) | `registration/` | `registration.cpp` |
 | S7 integrity, degeneracy, Σ | `integrity/` | `degeneracy.cpp` (+ `pipeline.cpp`) |
 | S8 local map (voxel hash) | `map/` | `local_map.cpp` |
-| S7b long map (opt-in, `long_map.enable`, off by default; I53, `docs/design/long_map.md`) | `map/long_map.hpp`, `registration/two_tier.hpp`, `integrity/long_map_gate.hpp` | `long_map.cpp`, `long_map_gate.cpp`, `Registration::alignLong`, `Pipeline::longMapStep` |
+| S7b long map (opt-in, `long_map.enable`, off by default; I53) | `map/long_map.hpp`, `registration/two_tier.hpp`, `integrity/long_map_gate.hpp` | `long_map.cpp`, `long_map_gate.cpp`, `Registration::alignLong`, `Pipeline::longMapStep` |
 | S9 emitter, requests | `emit/emitter.hpp` | `emitter.cpp` |
 | state machine, orchestration | `state/`, `pipeline.hpp` | `pipeline.cpp` |
 | config + validation | `config/config.hpp`, `schema.hpp` | `config.cpp` |
@@ -192,7 +193,7 @@ Metrics: **RPE** (accuracy), **NEES** (is Σ honest; ≈ 3–6 is good here, ≫
  VS Code ── Reopen in Container ──────► repo bind-mounted at its host path
  scripts/dc run --rm dev <cmd> ───────► scripts/build.sh  → colcon (colcon_defaults.yaml, Ninja, ccache)
                                          scripts/test.sh   → colcon test → ctest -j
- GPS-denied repo rosbags/ ───(ro)────► /data/bags
+ $STRIDE_BAGS_DIR ─────────(ro)────► /data/bags
 ```
 
 Build outputs: `build/ install/ log/` (Release), `build_<san>/ install_<san>/ log_<san>/`
@@ -203,9 +204,9 @@ Build outputs: `build/ install/ log/` (Release), `build_<san>/ install_<san>/ lo
 | Change | Start at | Then verify with |
 |---|---|---|
 | a registration / integrity threshold | `config/config.hpp` (defaults) + `lo_ros/config/*.yaml` | `test.sh`, then `bag_suite.py` before/after |
-| covariance scaling (κ, floor, λ_min) | `integrity/`, [TUNING.md](TUNING.md) | NEES and false accepts on the 25-bag suite |
+| covariance scaling (κ, floor, λ_min) | `integrity/`, [TUNING.md](TUNING.md) | NEES and false accepts with `bag_suite.py` |
 | a new robot | `lo_ros/config/robot_template.yaml`, [INTEGRATION.md](INTEGRATION.md) | `live_check.sh` on its bags |
-| a backend consuming factors | `lo_gtsam_adapter/adapter.hpp`, `examples/minimal_backend`, `lo_lio_example` (IMU fusion) | `scripts/check_consumer.sh`, `benchmarks/grandtour/lio_sweep.py` |
+| a backend consuming factors | `lo_gtsam_adapter/adapter.hpp`, `examples/minimal_backend`, `lo_lio_example` (IMU fusion) | `scripts/check_consumer.sh` |
 | a new fault case | `lo_synth/src/scene.cpp` / `simulator.cpp`, `faultSuiteNames()` | `test.sh --packages-select lo_synth` |
 | small_gicp behaviour | a new `patches/small_gicp/*.patch` (never edit vendored code), [SMALL_GICP.md](SMALL_GICP.md) | full `test.sh` + determinism hash |
 | a ROS topic / param | `lo_ros/src/lo_node.cpp`, `params.cpp` | `test_params`, `live_check.sh` |
@@ -217,7 +218,8 @@ Build outputs: `build/ install/ log/` (Release), `build_<san>/ install_<san>/ lo
 | this page | always first |
 | [DESIGN.md](DESIGN.md) | you need the exact spec of a stage or interface |
 | [DECISIONS.md](DECISIONS.md) | code deviates from the spec and you want to know why (search the I-number) |
-| [PLAN.md](PLAN.md) | status, remaining work, historical numbers |
+| [benchmarks.md](benchmarks.md) | results on real and simulated data, known losses |
+| [development.md](development.md) | build, tests, dev container, tools |
 | [INTEGRATION.md](INTEGRATION.md) | wiring STRIDE into a robot or backend |
 | [TUNING.md](TUNING.md) | calibrating on real bags |
 | [SMALL_GICP.md](SMALL_GICP.md) | the vendored library and its patches |

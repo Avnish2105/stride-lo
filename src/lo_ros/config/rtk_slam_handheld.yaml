@@ -1,4 +1,4 @@
-# RTK-SLAM dataset (Univ. Stuttgart, handheld Livox Mid-360; benchmarks/rtk_slam/README.md).
+# RTK-SLAM dataset (Univ. Stuttgart, handheld Livox Mid-360; docs/benchmarks.md).
 # Loaded after default.yaml with `lo_replay --robot default --config <this file>`.
 # Only sensor/rig facts live here: kappa, lambda_min and every other tuning value stay at the
 # defaults, so the benchmark measures the current algorithm (DECISIONS I41).

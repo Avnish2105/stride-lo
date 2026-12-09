@@ -2,8 +2,7 @@
 
 Nov 21, 2026 · @Avnish
 
-> Faithful markdown transcription of [`design/LiDAR_Odometry_Stack_Final_Design.pdf`](design/LiDAR_Odometry_Stack_Final_Design.pdf)
-> (the PDF is authoritative). Where the doc is ambiguous or self-contradictory, the resolution
+> The original design document, transcribed to markdown. Where the doc is ambiguous or self-contradictory, the resolution
 > used by the implementation is recorded in [DECISIONS.md](DECISIONS.md), not here.
 
 ## Purpose and output contract

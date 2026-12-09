@@ -1,4 +1,4 @@
-# GrandTour dataset (ETH RSL, ANYmal D with the Boxi payload; benchmarks/grandtour/README.md).
+# GrandTour dataset (ETH RSL, ANYmal D with the Boxi payload; docs/benchmarks.md).
 # Bags come from grandtour_convert.py. Loaded after default.yaml with
 # `lo_replay --robot default --config <this file>`.
 # Only sensor/rig facts live here: kappa, lambda_min and every other tuning value stay at the
@@ -27,7 +27,7 @@ stride_lo:
     extrinsics:
       source: tf                        # /tf_static: base -> box_base -> livox_lidar -> livox_imu
                                         # (Boxi mounted upside down: base->box_base = 180 deg about x)
-    # ---- tuned on GrandTour (25 clean-GT tuning missions; benchmarks/grandtour/README.md, DECISIONS I45)
+    # ---- tuned on GrandTour (25 clean-GT tuning missions; DECISIONS I45)
     seed:
       graph_max_dev: 0.5                # was 0.15: the robot estimator agrees with GT to ~8 mm per 0.1 s,
                                         # and the 0.15 m/s gate dropped it into the LO-velocity fallback,
@@ -50,7 +50,7 @@ stride_lo:
       degenerate_leak: 0.05             # SBB-1: 1.3 m along a misestimated degenerate axis
       # graph_check_min: I49 tuned 0.06 m here (FA 11 -> 5). Since I60 the lo_core default 0.04 m /
       # 0.4 deg applies: it is the floor the 1 km map + re-solve passed the 31-mission gate with
-      # (LIO_REPORT §8), and it also triggers the moving-object re-solve (I57).
+      # (DECISIONS I56), and it also triggers the moving-object re-solve (I57).
     integrity:
       gyro_rot_max_deg: 0.8             # was 3. Since I48 the check runs on every scan: LO-vs-gyro p99 on good
                                         # scans 0.24-0.69 deg, the last rotation outliers 0.82-0.83 deg.

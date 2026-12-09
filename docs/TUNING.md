@@ -1,7 +1,7 @@
 # Tuning STRIDE on a robot
 
 Order matters: timing and extrinsics first, then registration, then covariance. Every step
-has a tool, and every change is judged by numbers (CLAUDE.md working style). Most parameters
+has a tool, and every change is judged by numbers (before and after, on the same bags). Most parameters
 live in `src/lo_ros/config/<robot>.yaml` (defaults in `default.yaml`; the schema with ranges and
 units is `lo_core/config/schema.hpp`).
 
@@ -22,7 +22,7 @@ points about the base origin with that lever arm (DECISIONS I28).
 
 - PTP: wire a PTP monitor to `topics.ptp_offset` (Float64, s); the limit is `clock.max_offset`
   (2 ms). The arrival-based skew proxy (`clock.check_skew`, `clock.max_skew`) assumes a stable
-  transport-latency floor. Measure the floor first (I1): on the GPS-denied sim it wandered by
+  transport-latency floor. Measure the floor first (I1): on the ANYmal C Gazebo sim it wandered by
   13 ms, so the proxy is off there. The floor also moves with host load: big LiDAR messages are
   delivered later on a busy CPU (lo_sim with the Gazebo + RViz GUIs in software GL: 8.7 ms
   spread, I37). Prefer raising `clock.max_skew` above the measured spread to switching the
@@ -39,7 +39,7 @@ points about the base origin with that lever arm (DECISIONS I28).
   ```
   and set `imu.time_offset` to the printed value. Check `imu.sample_convention`
   (`instant` | `interval_mean`). The tool's minimum must be sharp: ±0.5 ms should change the
-  RMS visibly. On the GPS-denied sim it gives −2.25 ms with LO alone, the same as with ground
+  RMS visibly. On the ANYmal C Gazebo sim it gives −2.25 ms with LO alone, the same as with ground
   truth.
   On real data the LO-referenced minimum can be flat (GrandTour Mid-360: +0.5..+2 ms, no sharp
   minimum). With ground truth, cross-correlate the gyro with the GT angular rate instead: there
@@ -112,7 +112,7 @@ ros2 run lo_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground_tru
   - `cov.graph_check_min` / `cov.graph_check_scale` (I49): translation σ covers the difference
     between LO's step and the graph odometry's step when it exceeds the threshold. Size the
     threshold from the `graph=` column of `lo_replay --verbose` on good scans (p99.9).
-- **Drift and moving-object features** (DECISIONS I54–I57, on by default since I60, LIO_REPORT §8):
+- **Drift and moving-object features** (DECISIONS I54–I57, on by default since I60):
   `map.persistent=true; seed.graph_gate_observable=true; cov.graph_check_min=0.04;
   cov.graph_check_rot_min_deg=0.4; witness.resolve=true; limits.map_fine_capacity=1500000;
   limits.map_coarse_capacity=300000` (about 0.3–0.4 GB more memory, more time per scan). Set

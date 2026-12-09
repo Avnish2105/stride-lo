@@ -138,7 +138,7 @@ If your backend links a different GTSAM build, build `lo_gtsam_adapter` against 
    ros2 launch lo_ros stride_lo.launch.py robot:=default config:=/abs/path/my_robot.yaml \
      requests:=true rviz:=false
    ```
-3. Keep `scan.time_quantum: 0` and start with `imu.time_offset: 0`. The non-zero values in `anymal_c.yaml` calibrate the GPS-denied *simulator*, not real hardware.
+3. Keep `scan.time_quantum: 0` and start with `imu.time_offset: 0`. The non-zero values in `anymal_c.yaml` calibrate the ANYmal C Gazebo *simulator*, not real hardware.
 4. Self-filter: give a URDF (`self_filter.robot_description_topic` or `self_filter.urdf_file`) plus joints if the legs are in view. Otherwise set a `leg_box`.
 5. Record a bag with ground truth (mocap, RTK or a survey) and measure `imu.time_offset` with `lo_tools/scripts/time_offset.py`. Then tune `cov.kappa` and `degeneracy.lambda_min` per [TUNING.md](TUNING.md) with `bag_suite.py` / `evaluate.py`. Target: mean NEES 4–9 and 0 false accepts.
 6. On a Jetson, run `src/lo_ros/scripts/orin_setup.sh` and check timing (median ≤ 25 ms, p99 ≤ 50 ms) in `/diagnostics`.
@@ -146,25 +146,28 @@ If your backend links a different GTSAM build, build `lo_gtsam_adapter` against 
 
 ## 8. Validation status
 
-Validated (details in [PLAN.md](PLAN.md)):
-- **Simulated data.** 25 GPS-denied sim bags (trotting ANYmal C, emulated Mid-360):
-  - RPE 0.125 % (FAST-LIO 0.255 % on the same segments);
-  - 0.0081 °/m;
-  - availability 0.999;
-  - **0 false accepts**;
-  - mean NEES 2.2. Σ is conservative, so a graph under-weights LO slightly but safely.
+Validated (numbers and methods in [benchmarks.md](benchmarks.md)):
+- **Real Mid-360 data, recorded.**
+  - GrandTour: 31 ANYmal D missions, legged, with 6-DoF ground truth. Per mission, ATE is
+    1.06× FAST-LIO2's (geometric mean), no mission diverges, and no false accepts are caused
+    by STRIDE. Config `anymal_d_grandtour.yaml`, with κ and λ_min tuned on 25 missions and
+    held out on 6.
+  - RTK-SLAM: handheld, with surveyed checkpoints.
+- **Simulated data.** 25 Gazebo runs of a trotting ANYmal C with an emulated Mid-360. 0 false
+  accepts. Σ is conservative (mean NEES below 6), so a graph under-weights LO slightly but safely.
 - **Synthetic scenarios and faults.** 13 synthetic scenarios and the fault suites give 0 false accepts.
 - **Stability.**
   - An 8 h soak keeps memory flat.
   - ASan, UBSan and TSan are clean.
   - Replay is bit-identical.
   - There are 0 heap allocations per scan.
-- **Timing.** On a 2-thread x86 laptop: median 10.3 ms, p99 19.0 ms.
+- **Timing.** On a 2-thread x86 laptop, the median is about 10 ms. p99 is 20–55 ms, depending on
+  how large the persistent map is.
 
 **Not yet validated:**
-- real Mid-360 data;
-- Jetson Orin timing;
-- PTP drift, which needs the hardware PTP monitor;
-- κ / λ_min on real bags.
+- a live run on a robot in the field;
+- Jetson Orin timing on real scans (with `map.persistent` on, the estimate exceeds the 50 ms
+  p99 budget on large maps; `map.persistent: false` is the fallback);
+- PTP drift, which needs the hardware PTP monitor.
 
 Do those (checklist steps 5–6) before relying on STRIDE in the field.

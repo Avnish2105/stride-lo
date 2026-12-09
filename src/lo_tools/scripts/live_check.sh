@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live end-to-end check (docs/PLAN.md phase 4): ros2 bag play --clock -> lo_node (lifecycle,
+# Live end-to-end check: ros2 bag play --clock -> lo_node (lifecycle,
 # supervisor, request mode) <-> lo_graph_demo (NodeRequests on IMU stamps, iSAM2), recorded
 # and evaluated against ground truth with evaluate.py.
 #   live_check.sh BAG [OUT_DIR] [DURATION_S] [ROBOT] [GT_TOPIC]

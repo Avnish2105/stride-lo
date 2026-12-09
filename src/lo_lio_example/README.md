@@ -6,7 +6,7 @@ factors (`lo_msgs/LoFactor`). It is the consumer STRIDE is designed for
 can be compared with FAST-LIO2 using the same Livox Mid-360 IMU.
 
 ## Why the IMU lives here and not in the factor
-STRIDE's factor carries LiDAR information only (CLAUDE.md rule 1). Its gyro use is limited to
+STRIDE's factor carries LiDAR information only (rule 1 in [CONTRIBUTING.md](../../CONTRIBUTING.md)). Its gyro use is limited to
 deskewing, seeding, and a check that can only reject. So the factor can be fused with **any**
 inertial model without counting the IMU twice: the backend owns the IMU noise model, the bias
 states and the gravity direction. If the factor contained IMU information, a backend that also
@@ -41,10 +41,8 @@ Outputs per node:
 
 ## Running offline
 ```bash
-ros2 run lo_lio_example lio_offline --bag data/grandtour/ros2/ARC-2 \
-    --stride data/grandtour/lio/stride/ARC-2.d/ARC-2 --out /tmp/arc2_lio [--legs] [options]
-# or, into data/grandtour/bench_v2/<m>/<METHOD>.*:
-METHOD=stride_lio_legs benchmarks/grandtour/run_lio.sh ARC-2 --legs
+ros2 run lo_lio_example lio_offline --bag BAG \
+    --stride STRIDE_OUT_BAG --out OUT [--legs] [options]
 ```
 Inputs: `/livox/imu`, `/tf_static` (and `/bridge/odom` with `--legs`) from the original bag;
 `/stride_lo/factor`, `/stride_lo/node_request` from the STRIDE output bag (lo_replay). Messages are
@@ -83,26 +81,29 @@ epoch), `<prefix>_smoothed.tum`, `<prefix>.timing.csv` (ms per smoother update),
 | `--causal-wait-nodes` | `causal_wait_nodes` | 3 | IMU-only causal output after this many newer nodes |
 | `--lo-latency` | (live: real arrival) | 0.1 | s, offline factor arrival = stamp_j + latency |
 
-### GrandTour results (DECISIONS I50–I52, `benchmarks/grandtour/README.md`)
+### GrandTour results (DECISIONS I50–I52)
+Measured on 2026-12-06 with STRIDE's earlier 30 s map, before the persistent map became the
+default. Current STRIDE-alone numbers are in [docs/benchmarks.md](../../docs/benchmarks.md).
+
 The defaults are FAST-LIO-like and are **not** the best setting on ANYmal + Mid-360. The
 accelerometer has 0.15-0.45 m/s² low-frequency errors during locomotion (vibration at a 200 Hz
 output rate) and clips at ±4 g on rough terrain; STRIDE's Σ is conservative (mean NEES ~1.3).
 A tightly weighted accelerometer (or tight legs) therefore pulls the translation away from the
-better LO chain. Selected on 25 tuning missions (`benchmarks/grandtour/lio_sweep.py`), confirmed on
-6 held out, scored on all 31 clean-GT missions (medians; raw ATE = rigid Umeyama, tier B = gaps
+better LO chain. Selected on 25 tuning missions, confirmed on
+6 held out, scored on all 31 clean-GT missions (medians; raw ATE = rigid Umeyama; bridged ATE = STRIDE's gaps
 filled with the robot estimator):
 
-| variant | flags | raw ATE m | tier-B ATE m | 0.1 s mm | diverged |
+| variant | flags | raw ATE m | bridged ATE m | 0.1 s mm | diverged |
 |---|---|---|---|---|---|
 | Livox IMU (headline) | `--acc-noise 3 --cov-scale 0.25` | 0.296 | 0.302 | 15.2 (smoothed 10.7) | 0 |
 | + legs (ablation) | `--acc-noise 10 --legs --leg-sigma-trans 0.2 --leg-sigma-rot 0.05` | 0.230 | 0.271 | 10.9 | 0 |
 | STRIDE factors alone | – | 0.310 | 0.441 | 10.7 | 0 |
 | FAST-LIO2 (same Livox IMU) | published mid360.yaml | 0.232 | 0.235 | 11.3 | 4 |
 
-The backend closes STRIDE's coverage gaps (tier-B ATE 21 % lower than the factor chain, geo-mean,
+The backend closes STRIDE's coverage gaps (bridged ATE 21 % lower than the factor chain, geo-mean,
 better on 21/31 missions) and never diverges, but on the 27 missions where FAST-LIO2 does not
 diverge FAST-LIO2 still has the lower ATE on 20: the remaining error is long-term heading drift,
-which an IMU without a magnetometer cannot observe (see `benchmarks/grandtour/LIO_REPORT.md`). The launch
+which an IMU without a magnetometer cannot observe. The launch
 file uses the headline values.
 
 ## Running live
@@ -110,7 +111,7 @@ file uses the headline values.
 ros2 launch lo_ros stride_lo.launch.py robot:=default requests:=true \
     config:=src/lo_ros/config/anymal_d_grandtour.yaml use_sim_time:=true
 ros2 launch lo_lio_example lio_example.launch.py use_sim_time:=true [use_legs:=true]
-ros2 bag play data/grandtour/ros2/SPX-3 --clock --qos-profile-overrides-path tf_static_qos.yaml \
+ros2 bag play BAG --clock --qos-profile-overrides-path tf_static_qos.yaml \
     --topics /livox/lidar /livox/imu /tf_static /bridge/odom
 # tf_static_qos.yaml:  /tf_static: {durability: transient_local, reliability: reliable, history: keep_all}
 ```

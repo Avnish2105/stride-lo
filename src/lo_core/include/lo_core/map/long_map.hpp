@@ -1,4 +1,4 @@
-// Long map: the second, long-lived map tier (docs/design/long_map.md, DECISIONS I53). Opt-in
+// Long map: the second, long-lived map tier (docs/long_map.md, DECISIONS I53). Opt-in
 // (long_map.enable). One fixed-capacity voxel map at a fixed leaf plus a ring of submap
 // records. Only clean scans are inserted; a voxel is matched only after the persistence filter
 // promotes it; free-space ray carving marks and removes voxels of objects that moved; each

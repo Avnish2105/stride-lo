@@ -1,6 +1,6 @@
 // lo_gtsam_adapter: lo_msgs/LoFactor -> gtsam::BetweenFactor<Pose3> (docs/DESIGN.md "Interfaces").
 //
-// Conventions (CLAUDE.md rule 3): LoFactor carries T_ij (base_i -> base_j) and a 6x6 Sigma in
+// Conventions (CONTRIBUTING.md rule 3): LoFactor carries T_ij (base_i -> base_j) and a 6x6 Sigma in
 // [rx ry rz tx ty tz] order with RIGHT perturbation, T_ij,true = T_ij * Exp(xi), xi ~ N(0, Sigma).
 // GTSAM's Pose3 (built with POSE3_EXPMAP) uses the same tangent (rotation first, local/right
 // perturbation), so Sigma maps 1:1 onto noiseModel::Gaussian::Covariance in the base frame.

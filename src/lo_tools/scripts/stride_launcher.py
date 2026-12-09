@@ -3,7 +3,7 @@
 
   VS Code status bar "STRIDE: Launch" (or scripts/launcher): starts the shared screen
   (scripts/screen, DISPLAY :99, watch it at http://localhost:6080) and opens this window there,
-  so this window, Gazebo and RViz are visible to you (browser) and Claude (scripts/screen shot).
+  so this window, Gazebo and RViz are visible in the browser (and to scripts/screen shot).
 
 Modes
   Simulation   ros2 launch lo_sim sim.launch.py (synthetic Mid-360 + IMU, optional Gazebo world)
