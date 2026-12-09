@@ -95,6 +95,9 @@ void visitParams(Config & c, Visitor & v)
   // ---- S3 / S4 / S5 ----
   v.integer("knn.k", c.knn.k, 3, 64, "Neighbours for point covariances");
   v.number("knn.plane_eps", c.knn.plane_eps, 1e-6, 1.0, "Regularised normal eigenvalue");
+  v.number("knn.adaptive_gain", c.knn.adaptive_gain, 0.0, 1e4,
+    "Normal eigenvalue = clamp(gain * l0/l1, plane_eps, adaptive_max) per point (0 = fixed plane_eps)");
+  v.number("knn.adaptive_max", c.knn.adaptive_max, 1e-6, 1.0, "Largest adaptive normal eigenvalue");
   v.boolean("imu.enabled", c.imu.enabled, "Use the IMU (deskew, seed, gyro gate)");
   v.number("imu.min_rate", c.imu.min_rate, 1.0, 10000.0, "Min IMU rate [Hz]");
   v.number("imu.accel_scale", c.imu.accel_scale, 1e-6, 1000.0,
@@ -114,6 +117,10 @@ void visitParams(Config & c, Visitor & v)
     "Graph ignored this long after failing the gate [s]");
   v.boolean("seed.graph_gate_observable", c.seed.graph_gate_observable,
     "Graph gate compares only translation directions LO observed in its window");
+  v.boolean("seed.graph_twist_fallback", c.seed.graph_twist_fallback,
+    "Graph pose gated out but its twist agrees with LO: seed translation from the twist");
+  v.number("seed.fallback_decay_tau", c.seed.fallback_decay_tau, 0.0, 60.0,
+    "LO-velocity fallback decays in unobserved directions with this time constant [s] (0 = off)");
 
   // ---- S1 ----
   v.boolean("self_filter.enabled", c.self_filter.enabled, "Leg/body self-filter");

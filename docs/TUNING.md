@@ -66,6 +66,16 @@ points about the base origin with that lever arm (DECISIONS I28).
   mode (GrandTour ETH-1: 92 LOSTs / 764 false accepts without, 3 / 158 with). Size the gate to
   the backend's real error, not the default: the ANYmal estimator is good to ~8 mm per 0.1 s, and
   the 0.15 m/s gate kept dropping it (GrandTour: `graph_max_dev` 0.5, I45).
+- While the graph's pose is gated, its twist still seeds if it agrees with LO's observed velocity
+  (`seed.graph_twist_fallback`, I61); `translation_from_twist` scans are that case. Without any
+  graph, the LO-velocity fallback decays in unobserved directions with `seed.fallback_decay_tau`
+  (1 s). Set it to 0 only on a robot whose platform / corridor axis really keeps moving at constant
+  speed with no graph odometry.
+- Point covariance shape (`knn.adaptive_gain` 10, `knn.adaptive_max` 0.1, I62): crisp planes keep
+  `knn.plane_eps`, rough neighbourhoods (foliage, gravel, blobs) get up to `adaptive_max`. Too much
+  rounding (cap 1.0) cost heading in structured scenes (ROOT-1 yaw slips); a global `plane_eps`
+  0.2 broke structured missions and the crowd fault scene. Re-check the 0.1 s error and the
+  per-direction NEES (`evaluate.py` `nees_dir_p95`) after changing either.
 
 ## 4. Covariance (κ, floor, weak directions)
 

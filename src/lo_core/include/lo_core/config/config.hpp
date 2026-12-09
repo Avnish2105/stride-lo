@@ -107,6 +107,12 @@ struct Config
   {
     int k = 10;
     double plane_eps = 1e-3;               ///< regularised eigenvalues (1, 1, plane_eps)
+    /// Shape-adaptive normal eigenvalue (DECISIONS I62): eps_i = clamp(adaptive_gain * l0/l1,
+    /// plane_eps, adaptive_max) from the neighbourhood's own eigenvalues l0 <= l1, so crisp
+    /// planes stay stiff and rough / foliage / line-like neighbourhoods get rounder. 0 = off.
+    /// On by default (gain 10, cap 0.1): GrandTour gate g_ac10, LIO_REPORT §10.4.
+    double adaptive_gain = 10.0;
+    double adaptive_max = 0.1;
   } knn;
 
   struct Imu
@@ -153,6 +159,13 @@ struct Config
     /// Along a degenerate direction LO's "velocity" is its own seed fed back, so comparing it
     /// gated the graph out exactly when it was the only information (SBB-1 platform slide).
     bool graph_gate_observable = true;    ///< on by default since I60
+    /// When the graph's pose fails the gate (a pose step, SBB-1 at 174 s) but its own twist
+    /// still matches LO's observed velocity, seed the translation from the twist instead of
+    /// falling back to LO's velocity; the hold-off still applies to the pose (DECISIONS I61).
+    bool graph_twist_fallback = true;     ///< on by default (I61, gate g_ac10)
+    /// LO-velocity fallback: in translation directions LO did not observe, decay the fallback
+    /// velocity with this time constant since the graph was last usable [s]; 0 = off (I61).
+    double fallback_decay_tau = 1.0;
   } seed;
 
   struct Gicp

@@ -67,6 +67,7 @@ struct SeedResult
   bool rotation_from_gyro{false};
   bool translation_from_graph{false};
   bool graph_gated{false};      ///< graph available but failed the plausibility/consistency gate
+  bool translation_from_twist{false};   ///< graph pose gated out, its twist used (I61)
 };
 
 class SeedModel
@@ -79,7 +80,7 @@ public:
     TimeNs t_prev, TimeNs t_ref, const SE3 & T_odom_lidar_prev, const ImuBuffer & imu,
     bool imu_usable, const Vec3 & gyro_bias, const GraphOdomBuffer & graph,
     const LoVelocity & lo_vel);
-  void reset() {gated_until_ = kNoHoldoff;}
+  void reset() {gated_until_ = kNoHoldoff; last_graph_ok_ = kNoHoldoff;}
 
 private:
   static constexpr TimeNs kNoHoldoff = -(static_cast<TimeNs>(1) << 62);
@@ -89,6 +90,11 @@ private:
   /// its velocity agrees with LO's own (when LO has one).
   bool graphMotion(TimeNs t_prev, TimeNs t_ref, const GraphOdomBuffer & graph,
     const LoVelocity & lo_vel, Vec3 & dt_lidar, Vec3 & v_base_lidar_axes, bool & gated);
+  /// Twist-only motion when the pose path failed (seed.graph_twist_fallback): the graph's
+  /// LiDAR-origin velocity must be within the platform limits and agree with LO's observed
+  /// window velocity (projected like the pose gate) within graph_max_dev.
+  bool twistMotion(TimeNs t_prev, TimeNs t_ref, const GraphOdomBuffer & graph,
+    const LoVelocity & lo_vel, Vec3 & dt_lidar, Vec3 & v_base_lidar_axes) const;
 
   SE3 T_base_lidar_;
   SE3 T_lidar_base_;
@@ -96,7 +102,10 @@ private:
   Vec3 lever_;                  ///< R_bl^T t_bl
   double v_max_, w_max_, max_dev_;
   bool gate_observable_;
+  bool twist_fallback_;
+  double decay_tau_;
   TimeNs holdoff_;
+  TimeNs last_graph_ok_{kNoHoldoff};   ///< last scan the graph seeded the translation
   TimeNs gated_until_{kNoHoldoff};
 };
 
