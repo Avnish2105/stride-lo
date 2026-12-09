@@ -85,7 +85,7 @@ and one primary output.
 | In | `sensor_msgs/Imu`: Mid-360 internal or MTi-680G (gyro only) | ≥ 200 Hz | Yes (degrades without) | Deskew, rotation seed |
 | In | `sensor_msgs/JointState` | ≥ 100 Hz | Yes on robot | Leg self-filter, standstill detection |
 | In | `nav_msgs/Odometry` from the graph (pose + velocity) | Any | Optional | Translation seed, deskew translation |
-| Out | `lo_msgs/LoFactor` | Per accepted keyframe | — | Factor for the graph |
+| Out | `stride_msgs/LoFactor` | Per accepted keyframe | — | Factor for the graph |
 | Out | `diagnostic_msgs/DiagnosticArray` | 1 Hz | — | Health, timing, degeneracy |
 | Out | `nav_msgs/Odometry` (LO frame) | 10 Hz | — | Debug and visualisation only. **Never fused.** |
 | Out | `sensor_msgs/PointCloud2` deskewed scan, local map | 10 Hz / 0.5 Hz | — | Debug, decimated |
@@ -300,7 +300,7 @@ deterministic. ROS, GTSAM and file I/O live in thin outer packages.
 The core does not use PCL, CUDA or GTSAM.
 
 ```
-lo_core/             # pure C++, no ROS
+stride_core/             # pure C++, no ROS
   types/             # Scan, Point (xyz, t, cov), SE3 aliases, flags
   preprocess/        # validation, self-filter (FK capsules), range, voxel
   deskew/            # IMU ring, CT integration, gyro bias estimator
@@ -309,10 +309,10 @@ lo_core/             # pure C++, no ROS
   integrity/         # checks, degeneracy, covariance
   state/             # INIT/TRACKING/DEGRADED/LOST/RECOVERING
   emit/              # keyframe overlap, Between composition
-lo_msgs/             # LoFactor.msg
-lo_ros/              # lifecycle node, conversions, diagnostics, black box
-lo_gtsam_adapter/    # backend-side factor construction + chain_id handling
-lo_tools/            # replay CLI, evo/NEES evaluation, fault injector
+stride_msgs/             # LoFactor.msg
+stride_ros/              # lifecycle node, conversions, diagnostics, black box
+stride_gtsam/    # backend-side factor construction + chain_id handling
+stride_tools/            # replay CLI, evo/NEES evaluation, fault injector
 ```
 
 ## Default parameters
@@ -353,7 +353,7 @@ sim.
 |---|---|---|
 | Relative translation error | ≤ 1.0% over 10 m segments | `evo_rpe` vs ground truth |
 | Relative rotation error | ≤ 0.1°/m | `evo_rpe` |
-| Covariance consistency | Mean NEES in [4, 9] (ideal 6) | `lo_tools` NEES script |
+| Covariance consistency | Mean NEES in [4, 9] (ideal 6) | `stride_tools` NEES script |
 | False accepts in fault-injection suite | 0 | Injected faults must never yield a tight wrong factor |
 | Factor availability, nominal environments | ≥ 99% of graph nodes | Diagnostics counters |
 | Recovery from LOST, normal geometry | ≤ 2 s | Fault-injection suite |
@@ -370,7 +370,7 @@ Test data, in order of trust:
 3. **Public legged-robot datasets with a Mid-360** for a second opinion before tuning freezes.
    Confirm each dataset's sensor list first.
 
-The fault-injection suite (`lo_tools`) runs on every commit:
+The fault-injection suite (`stride_tools`) runs on every commit:
 
 - IMU dropout
 - Clock jump

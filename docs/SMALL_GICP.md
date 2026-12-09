@@ -12,9 +12,9 @@
 ## What STRIDE uses
 - `UnsafeKdTree` + serial `KdTreeBuilder` (rebuilt in place per scan, patch 0003) for the S4 kNN.
 - `FixedIncrementalVoxelMap` (patch 0001) as the container of both local-map levels; the voxel
-  contents type (`lo::MapVoxel`: Gaussian, oriented normal, capped count) lives in lo_core.
+  contents type (`stride::MapVoxel`: Gaussian, oriented normal, capped count) lives in stride_core.
 - The GICP factor math conventions (right perturbation, rotation-first `se3_exp`) and the
-  deterministic `ParallelReductionOMP` (patch 0002) driving lo_core's own factor and its
+  deterministic `ParallelReductionOMP` (patch 0002) driving stride_core's own factor and its
   degeneracy-projected Gauss-Newton optimizer.
 - `GemanMcClure` (patch 0004) for the robust weights.
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # Re-vendor small_gicp (pristine upstream) into src/third_party/small_gicp.
 #   scripts/vendor_small_gicp.sh [tag]      default tag: v1.0.1
 # Afterwards: scripts/build.sh applies patches/small_gicp/*.patch to a copy

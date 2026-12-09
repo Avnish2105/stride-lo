@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # fetch_commit.sh <git-url> <commit-sha> <dir>
 # Shallow-fetch exactly one pinned commit (GitHub serves any reachable SHA), so image builds
 # are reproducible without cloning full histories.

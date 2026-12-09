@@ -1,0 +1,16 @@
+name: Feature request
+description: A new sensor, backend, mode or tool
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need, and why?
+      description: The use case first; a proposed solution is welcome but optional.
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Data
+      description: Sensor, robot and any public dataset or bag that shows the need.

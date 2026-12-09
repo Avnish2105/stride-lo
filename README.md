@@ -1,5 +1,9 @@
 # stride-lo
 
+[![CI](https://github.com/Avnish2105/stride-lo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Avnish2105/stride-lo/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![ROS 2 Jazzy](https://img.shields.io/badge/ROS%202-Jazzy-22314E.svg)](https://docs.ros.org/en/jazzy/)
+
 **Integrity-checked LiDAR odometry factors for your own state estimator.**
 
 STRIDE turns a LiDAR (Livox Mid-360 today) into a stream of relative-pose measurements for
@@ -14,10 +18,10 @@ ROS 2 Jazzy · C++17 · CPU-only (2 threads) · x86 and arm64 (Jetson Orin) · A
 
 ## What you get
 
-- **`lo_msgs/LoFactor`**: `T_ij` between two of *your* node times (base frame), a 6×6 Σ in
+- **`stride_msgs/LoFactor`**: `T_ij` between two of *your* node times (base frame), a 6×6 Σ in
   `[rx ry rz tx ty tz]` order (right perturbation, GTSAM `Pose3` convention), health
   (`OK` / `DEGRADED` / `LOW_CONFIDENCE`), degenerate directions, chain id and reason flags.
-- Node times on request (`lo_msgs/NodeRequest`): the scan is deskewed to exactly your
+- Node times on request (`stride_msgs/NodeRequest`): the scan is deskewed to exactly your
   timestamp. Alternatively, an overlap-based keyframe mode.
 - The pipeline:
   - continuous-time deskew;
@@ -67,28 +71,28 @@ STRIDE, a demo GTSAM backend and RViz:
 
 ```bash
 scripts/screen start && export DISPLAY=:99        # in the container; view at http://localhost:6080
-ros2 launch lo_sim sim.launch.py scenario:=crowd gazebo:=false
+ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false
 ```
 
 Then wire it into your own estimator by following [docs/INTEGRATION.md](docs/INTEGRATION.md),
 starting from the robot template
-[`src/lo_ros/config/robot_template.yaml`](src/lo_ros/config/robot_template.yaml) and the
+[`src/stride_ros/config/robot_template.yaml`](src/stride_ros/config/robot_template.yaml) and the
 out-of-tree consumer [`examples/minimal_backend`](examples/minimal_backend).
 
 ## Run
 
 ```bash
 # on the robot (rviz:=false when headless), or with ros2 bag play --clock and use_sim_time:=true
-ros2 launch lo_ros stride_lo.launch.py robot:=anymal_c requests:=true
-ros2 launch lo_ros stride_lo.launch.py robot:=anymal_c requests:=true rviz:=false
+ros2 launch stride_ros stride_lo.launch.py robot:=anymal_c requests:=true
+ros2 launch stride_ros stride_lo.launch.py robot:=anymal_c requests:=true rviz:=false
 # a demo GTSAM backend: graph nodes every 100 ms on IMU stamps, answered by STRIDE
-ros2 launch lo_gtsam_adapter graph_demo.launch.py imu_topic:=/imu/data
+ros2 launch stride_gtsam graph_demo.launch.py imu_topic:=/imu/data
 # a recorded bag, live: play it with its clock next to the node (RViz on by default)
 ros2 bag play BAG --clock &
-ros2 launch lo_ros stride_lo.launch.py robot:=anymal_c use_sim_time:=true
+ros2 launch stride_ros stride_lo.launch.py robot:=anymal_c use_sim_time:=true
 # live synthetic rig; defaults: gazebo:=true gui:=true rviz:=true lo:=true
-ros2 launch lo_sim sim.launch.py scenario:=crowd record:=true
-ros2 launch lo_sim sim.launch.py scenario:=crowd gazebo:=false rviz:=false   # fully headless
+ros2 launch stride_sim sim.launch.py scenario:=crowd record:=true
+ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false rviz:=false   # fully headless
 ```
 
 Launch arguments: `stride_lo.launch.py` takes `robot` (`anymal_c | stride_rig | default`),
@@ -100,11 +104,11 @@ respawn, default true); `sim.launch.py` takes
 
 ```bash
 # offline, deterministic: run the pipeline over a bag (requests at 10 Hz on IMU stamps)
-ros2 run lo_tools lo_replay --bag BAG --robot ROBOT --out out \
+ros2 run stride_tools lo_replay --bag BAG --robot ROBOT --out out \
     --requests-imu /livox/imu --request-rate 10 --gt GT_TOPIC
-ros2 run lo_tools evaluate.py out --gt GT_TOPIC        # RPE, NEES, false accepts, availability
-ros2 run lo_tools bag_suite.py results BAG1 BAG2 ...    # one table over a set of bags
-ros2 run lo_tools benchmark.py BENCH_DIR                # compare methods from TUM files
+ros2 run stride_tools evaluate.py out --gt GT_TOPIC        # RPE, NEES, false accepts, availability
+ros2 run stride_tools bag_suite.py results BAG1 BAG2 ...    # one table over a set of bags
+ros2 run stride_tools benchmark.py BENCH_DIR                # compare methods from TUM files
 ```
 
 ## Documentation
@@ -123,14 +127,20 @@ ros2 run lo_tools benchmark.py BENCH_DIR                # compare methods from T
 
 | Path | |
 |---|---|
-| `src/lo_core` | the pipeline: ROS-free C++17 (Eigen, Sophus, small_gicp, OpenMP) |
-| `src/lo_msgs` | `LoFactor`, `NodeRequest` |
-| `src/lo_ros` | lifecycle node, supervisor, configs, launch files |
-| `src/lo_gtsam_adapter` | reference consumer: `LoFactor` → `BetweenFactor<Pose3>`, demo iSAM2 backend |
-| `src/lo_lio_example` | example LiDAR-inertial GTSAM backend built on STRIDE factors |
-| `src/lo_synth`, `src/lo_sim` | ROS-free synthetic simulator and fault suite; Gazebo rig |
-| `src/lo_tools` | deterministic replay, evaluation, fault injection, benchmark scoring |
+| `src/stride_core` | the pipeline: ROS-free C++17 (Eigen, Sophus, small_gicp, OpenMP) |
+| `src/stride_msgs` | `LoFactor`, `NodeRequest` |
+| `src/stride_ros` | lifecycle node, supervisor, configs, launch files |
+| `src/stride_gtsam` | reference consumer: `LoFactor` → `BetweenFactor<Pose3>`, demo iSAM2 backend |
+| `src/stride_lio_example` | example LiDAR-inertial GTSAM backend built on STRIDE factors |
+| `src/stride_synth`, `src/stride_sim` | ROS-free synthetic simulator and fault suite; Gazebo rig |
+| `src/stride_tools` | deterministic replay, evaluation, fault injection, benchmark scoring |
 | `src/third_party/small_gicp` | vendored upstream, unmodified (patches in `patches/`) |
+
+## Contributing and citing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the hard rules every change keeps and how to test.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). If you use stride-lo in research, cite it
+with [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button).
 
 ## License
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # Stop everything the launcher started (VS Code status bar "STRIDE: Stop"):
 #   scripts/stop_all.sh            the running launch (SIGINT, SIGKILL if it hangs), keep the screen
 #   scripts/stop_all.sh --screen   also close the launcher window and the shared screen
@@ -33,8 +35,8 @@ fi
 # never matched)
 pkill -TERM -f '^gz sim ' 2>/dev/null
 if [[ "${1:-}" == --screen ]]; then
-  pkill -f '^python3 [^ ]*lo_tools/stride_launcher.py' 2>/dev/null
+  pkill -f '^python3 [^ ]*stride_tools/stride_launcher.py' 2>/dev/null
   "$ws/scripts/screen" stop
 fi
-left="$(pgrep -af '^([^ ]*python3 [^ ]*ros2 launch|[^ ]*/(lo_node|lo_sim_rig|lo_graph_demo|rviz2)( |$)|gz sim )' || true)"
+left="$(pgrep -af '^([^ ]*python3 [^ ]*ros2 launch|[^ ]*/(lo_node|stride_sim_rig|lo_graph_demo|rviz2)( |$)|gz sim )' || true)"
 [[ -z "$left" ]] && echo "nothing left running" || { echo "still running:"; echo "$left"; }

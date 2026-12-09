@@ -18,5 +18,5 @@ Checks: >
   readability-container-size-empty,
   readability-misleading-indentation
 WarningsAsErrors: 'bugprone-*,clang-analyzer-core.*,performance-unnecessary-copy-initialization,cppcoreguidelines-slicing'
-HeaderFilterRegex: '.*/src/lo_(core|ros|synth|tools|gtsam_adapter)/.*'
+HeaderFilterRegex: '.*/src/stride_(core|ros|synth|tools|gtsam)/.*'
 FormatStyle: none

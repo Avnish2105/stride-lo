@@ -1,6 +1,6 @@
 # Workspace defaults for colcon (colcon-defaults reads ./colcon_defaults.yaml when colcon runs
 # from the repo root). scripts/build.sh and scripts/test.sh rely on this file, and a bare
-# `colcon build --packages-select lo_core` gets the *same* CMake arguments, so it never
+# `colcon build --packages-select stride_core` gets the *same* CMake arguments, so it never
 # triggers a reconfigure + full rebuild of the package by accident.
 #
 # Sanitizer builds (scripts/build.sh --sanitizer=...) override build-base / install-base /

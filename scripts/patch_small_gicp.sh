@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # Create/refresh .stride_patched/small_gicp = src/third_party/small_gicp + patches/small_gicp/*.
 # Idempotent; called by build.sh. Fails loudly if a patch no longer applies (re-vendored code).
 set -eo pipefail

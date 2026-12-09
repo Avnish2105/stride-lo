@@ -2,8 +2,8 @@
 
 Order matters: timing and extrinsics first, then registration, then covariance. Every step
 has a tool, and every change is judged by numbers (before and after, on the same bags). Most parameters
-live in `src/lo_ros/config/<robot>.yaml` (defaults in `default.yaml`; the schema with ranges and
-units is `lo_core/config/schema.hpp`).
+live in `src/stride_ros/config/<robot>.yaml` (defaults in `default.yaml`; the schema with ranges and
+units is `stride_core/config/schema.hpp`).
 
 ## 0. Record the bags
 
@@ -24,18 +24,18 @@ points about the base origin with that lever arm (DECISIONS I28).
   (2 ms). The arrival-based skew proxy (`clock.check_skew`, `clock.max_skew`) assumes a stable
   transport-latency floor. Measure the floor first (I1): on the ANYmal C Gazebo sim it wandered by
   13 ms, so the proxy is off there. The floor also moves with host load: big LiDAR messages are
-  delivered later on a busy CPU (lo_sim with the Gazebo + RViz GUIs in software GL: 8.7 ms
+  delivered later on a busy CPU (stride_sim with the Gazebo + RViz GUIs in software GL: 8.7 ms
   spread, I37). Prefer raising `clock.max_skew` above the measured spread to switching the
   proxy off: off, a 50 ms LiDAR clock offset produced 38 false accepts on the crowd scene.
   Running STRIDE on a simulator's `/clock`: the clock source must be smooth (a jittery
-  Gazebo `/clock` was what drove lo_sim LOST, I37).
+  Gazebo `/clock` was what drove stride_sim LOST, I37).
 - `recovery.max_bridge` (2 s): a recovery after a longer gap since the last accepted scan
   starts a new chain instead of emitting a bridging factor (I38). Raise it only with a fault
   suite showing 0 false accepts across long gaps.
 - **IMU time offset** (`imu.time_offset`): replay once, then run
   ```bash
-  ros2 run lo_tools lo_replay --bag BAG --robot ROBOT --out out
-  ros2 run lo_tools time_offset.py out BAG --imu /livox/imu      # LO as reference, no GT needed
+  ros2 run stride_tools lo_replay --bag BAG --robot ROBOT --out out
+  ros2 run stride_tools time_offset.py out BAG --imu /livox/imu      # LO as reference, no GT needed
   ```
   and set `imu.time_offset` to the printed value. Check `imu.sample_convention`
   (`instant` | `interval_mean`). The tool's minimum must be sharp: ±0.5 ms should change the
@@ -82,7 +82,7 @@ points about the base origin with that lever arm (DECISIONS I28).
 Run the bag set with ground truth and read the table:
 
 ```bash
-ros2 run lo_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground_truth/odom
+ros2 run stride_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground_truth/odom
 ```
 
 - **False accepts must be 0** (NEES > 40). This outranks NEES calibration (hard rule 2).
@@ -134,6 +134,6 @@ ros2 run lo_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground_tru
 
 ## 5. Jetson Orin
 
-`src/lo_ros/scripts/orin_setup.sh` (nvpmodel MAXN, jetson_clocks, performance governor).
+`src/stride_ros/scripts/orin_setup.sh` (nvpmodel MAXN, jetson_clocks, performance governor).
 Pin the node with `runtime.cpu_affinity` and optionally `runtime.sched_fifo_priority`. Check
 `/diagnostics` timing: median ≤ 25 ms, p99 ≤ 50 ms (x86 laptop reference: 10.6 / 19.8 ms).

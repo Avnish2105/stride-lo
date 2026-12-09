@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work, crashes, or gives a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: stride-lo commit
+      placeholder: git rev-parse --short HEAD
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of problem
+      options:
+        - Build or install
+        - Crash or hang
+        - Wrong factor (error outside its covariance)
+        - Accuracy (drift, LOST, low availability)
+        - Timing (too slow)
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Robot or rig, LiDAR model and driver, IMU, ROS distro, CPU (x86 or Jetson model).
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Config
+      description: Your robot config YAML (or the --set overrides you used).
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and diagnostics
+      description: Console output and /diagnostics around the problem (state, reject reasons, timing).
+      render: text
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: >
+        A lo_replay command and a short bag (LiDAR, IMU, /tf_static, ground truth if you have
+        it) make most problems reproducible bit-for-bit. Link the bag if you can share it.

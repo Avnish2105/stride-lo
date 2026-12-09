@@ -4,7 +4,7 @@ This guide is for anyone putting STRIDE LiDAR odometry into their own robot or e
 
 ## 1. What STRIDE is (and is not)
 
-STRIDE is a **measurement generator**, not an estimator. For each graph node time you ask for, it emits one **relative-pose factor**, `lo_msgs/LoFactor`:
+STRIDE is a **measurement generator**, not an estimator. For each graph node time you ask for, it emits one **relative-pose factor**, `stride_msgs/LoFactor`:
 - `T_ij`: motion of the base frame between two node times;
 - a calibrated 6×6 covariance;
 - a health value.
@@ -33,7 +33,7 @@ If you have no backend yet, `lo_graph_demo` (section 5) is a minimal iSAM2 graph
 | `topics.joints` | `sensor_msgs/JointState` | no | Leg self-filter by forward kinematics (needs a URDF) and standstill detection. |
 | `topics.graph_odom` | `nav_msgs/Odometry` | no | Your backend's odometry, used **only** to seed translation. It is sanity-gated, and ignored for 2 s once it fails. |
 | `topics.witnesses` + `witness.count` | `nav_msgs/Odometry` list | no | Optional feedback; `topics.graph_odom`, when set, is always one (leg odometry, camera SLAM/VIO, wheel, your estimator), DECISIONS I55/I57. A witness never enters the factor's value: when it disagrees with LiDAR, Σ is widened, or (with `witness.resolve`) LiDAR re-solves from the witness pose on the static points only. Off when empty. |
-| `topics.node_request` | `lo_msgs/NodeRequest` | for request mode | One message per graph node time (section 4). |
+| `topics.node_request` | `stride_msgs/NodeRequest` | for request mode | One message per graph node time (section 4). |
 | `topics.ptp_offset` | `std_msgs/Float64` | no | PTP offset [s] from your PTP monitor (clock-drift check). |
 | TF | `/tf_static` | if `extrinsics.source: tf` | `base → lidar` and `lidar → imu`. Alternatively set `extrinsics.source: params` with `extrinsics.base_lidar` / `extrinsics.lidar_imu` as `[x y z qx qy qz qw]`. |
 
@@ -43,7 +43,7 @@ All decisions use message stamps. LiDAR and IMU must share a clock (PTP, or the 
 
 | Topic | Type | Use |
 |---|---|---|
-| `/stride_lo/factor` | `lo_msgs/LoFactor` | **The** output. Reliable QoS, depth 100. |
+| `/stride_lo/factor` | `stride_msgs/LoFactor` | **The** output. Reliable QoS, depth 100. |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | Health state (INIT / TRACKING / DEGRADED / LOST / RECOVERING), timing, reject reasons. |
 | `/stride_lo/odometry` | `nav_msgs/Odometry` | Debug only. Never fuse. |
 | `/stride_lo/deskewed`, `/stride_lo/local_map` | `PointCloud2` | Debug only. |
@@ -63,7 +63,7 @@ All decisions use message stamps. LiDAR and IMU must share a clock (PTP, or the 
   - `LOW_CONFIDENCE`: the whole of Σ is inflated, e.g. after a deskew fallback, IMU loss, a blocked sensor or recovery.
   - All three are safe to add, because Σ already reflects the doubt. Dropping `LOW_CONFIDENCE` is a policy choice.
 - **`chain_id`.** Increments when STRIDE restarts its map, after LOST or after a long gap. **No factor ever connects two chains.** Your backend must bridge a chain break with its own IMU or leg factors.
-- **`flags`.** Bitfield with the reasons (see `lo_msgs/msg/LoFactor.msg`). Log them; you don't need them for correctness. Two come from the 1 km map and the witness re-solve (on by default since I60):
+- **`flags`.** Bitfield with the reasons (see `stride_msgs/msg/LoFactor.msg`). Log them; you don't need them for correctness. Two come from the 1 km map and the witness re-solve (on by default since I60):
   - `FLAG_OLD_MAP_USED` (8192): with `map.persistent`, part of the match was on map content older than `map.ttl`. Σ already covers how far that old content moved the pose (I56).
   - `FLAG_MOVING_OBJECT_REMOVED` (16384): a witness disagreed, and LiDAR re-solved on the static points from the witness's pose. The value is still LiDAR-only, and Σ is 4× wider (I57).
 - **`hessian_eigenvalues`, `degenerate_directions`, `inlier_ratio`, `residual_rms`.** For diagnostics.
@@ -81,27 +81,27 @@ All decisions use message stamps. LiDAR and IMU must share a clock (PTP, or the 
 
 ## 5. Consuming factors in a GTSAM backend
 
-`lo_gtsam_adapter` (C++, depends on GTSAM and `lo_msgs` only) does the conversion:
+`stride_gtsam` (C++, depends on GTSAM and `stride_msgs` only) does the conversion:
 
 ```cmake
-find_package(lo_gtsam_adapter REQUIRED)   # brings lo_msgs and GTSAM
-target_link_libraries(my_backend lo_gtsam_adapter::lo_gtsam_adapter)
+find_package(stride_gtsam REQUIRED)   # brings stride_msgs and GTSAM
+target_link_libraries(my_backend stride_gtsam::stride_gtsam)
 ```
 
 ```cpp
-#include <lo_gtsam_adapter/adapter.hpp>
+#include <stride_gtsam/adapter.hpp>
 
-lo_gtsam::ChainTracker tracker;                  // one per STRIDE instance
+stride_gtsam::ChainTracker tracker;                  // one per STRIDE instance
 gtsam::Pose3 body_T_base = /* your state frame (e.g. IMU) <- STRIDE base, from your URDF */;
 
-void onFactor(const lo_msgs::msg::LoFactor & f) {
+void onFactor(const stride_msgs::msg::LoFactor & f) {
   const auto d = tracker.observe(f);
-  if (!lo_gtsam::ChainTracker::usable(d)) return;          // stale or out of order: drop
+  if (!stride_gtsam::ChainTracker::usable(d)) return;          // stale or out of order: drop
   // d == NEW_CHAIN: fine. Do NOT link it to the old chain; your IMU factors carry the graph.
-  auto ki = keyAt(lo_gtsam::stampNs(f.stamp_i));            // your node lookup, ~1 ms tolerance
-  auto kj = keyAt(lo_gtsam::stampNs(f.stamp_j));
+  auto ki = keyAt(stride_gtsam::stampNs(f.stamp_i));            // your node lookup, ~1 ms tolerance
+  auto kj = keyAt(stride_gtsam::stampNs(f.stamp_j));
   if (!ki || !kj) return;
-  if (auto between = lo_gtsam::toBetweenFactor(f, *ki, *kj, body_T_base))
+  if (auto between = stride_gtsam::toBetweenFactor(f, *ki, *kj, body_T_base))
     graph.add(*between);                                    // nullopt => Sigma not SPD: never add
 }
 ```
@@ -111,37 +111,37 @@ void onFactor(const lo_msgs::msg::LoFactor & f) {
 - `Σ_body = Ad(E) Σ Ad(E)ᵀ`
 - with `E = body_T_base`.
 
-These are covered by `src/lo_gtsam_adapter/test/test_adapter.cpp`.
+These are covered by `src/stride_gtsam/test/test_adapter.cpp`.
 
 Working references:
 - [`examples/minimal_backend`](../examples/minimal_backend): about 100 lines covering request publishing, chain tracking, node matching and conversion, with no solver. Copy it as the skeleton of a backend plugin. `scripts/check_consumer.sh` builds it out of tree and runs it against a bag.
-- [`src/lo_gtsam_adapter/src/lo_graph_demo.cpp`](../src/lo_gtsam_adapter/src/lo_graph_demo.cpp): the same, plus an iSAM2 graph, marginals, and chain-break and solver-failure handling.
-- [`src/lo_lio_example`](../src/lo_lio_example/README.md): a complete IMU + STRIDE backend (CombinedImuFactor between request nodes, STRIDE BetweenFactors, fixed-lag iSAM2; chain breaks bridged by the IMU), benchmarked on GrandTour (I51). Note its `cov_scale` 0.25: STRIDE's Σ is conservative by design (mean NEES ~1.3 on GrandTour), so a backend that weights it as is under-uses LO.
+- [`src/stride_gtsam/src/lo_graph_demo.cpp`](../src/stride_gtsam/src/lo_graph_demo.cpp): the same, plus an iSAM2 graph, marginals, and chain-break and solver-failure handling.
+- [`src/stride_lio_example`](../src/stride_lio_example/README.md): a complete IMU + STRIDE backend (CombinedImuFactor between request nodes, STRIDE BetweenFactors, fixed-lag iSAM2; chain breaks bridged by the IMU), benchmarked on GrandTour (I51). Note its `cov_scale` 0.25: STRIDE's Σ is conservative by design (mean NEES ~1.3 on GrandTour), so a backend that weights it as is under-uses LO.
 
 Not using GTSAM? Use the message directly: `t_ij` and `covariance` with the right-perturbation, rotation-first convention above. Re-order Σ if your library is translation-first. In Sophus, for example, the tangent is `[t, r]`, so swap the 3×3 blocks.
 
 ## 6. Building against stride-lo
 
-stride-lo is a set of ROS 2 Jazzy ament packages. Consumers need `lo_msgs`, plus `lo_gtsam_adapter` if they use GTSAM. Either:
+stride-lo is a set of ROS 2 Jazzy ament packages. Consumers need `stride_msgs`, plus `stride_gtsam` if they use GTSAM. Either:
 - build stride-lo and source its `install/setup.bash` as an **underlay** before building your workspace (this is what `scripts/check_consumer.sh` checks), or
 - add the stride-lo repo to your workspace `src/` (for example as a git submodule) and build everything together.
 
 Dependencies come from the `stride-lo:dev` image (`docker/Dockerfile`): GTSAM 4.3.0, Sophus 1.22, `livox_ros_driver2`, small_gicp (vendored and patched by `scripts/build.sh`; build with it, not with plain `colcon build`).
 
-If your backend links a different GTSAM build, build `lo_gtsam_adapter` against *that* GTSAM. Mixing two GTSAM ABIs in one process is undefined.
+If your backend links a different GTSAM build, build `stride_gtsam` against *that* GTSAM. Mixing two GTSAM ABIs in one process is undefined.
 
 ## 7. New-robot checklist
 
-1. Copy [`src/lo_ros/config/robot_template.yaml`](../src/lo_ros/config/robot_template.yaml) into your repo and fill in every `REQUIRED` field: topics, frames, extrinsics, body box.
+1. Copy [`src/stride_ros/config/robot_template.yaml`](../src/stride_ros/config/robot_template.yaml) into your repo and fill in every `REQUIRED` field: topics, frames, extrinsics, body box.
 2. Launch it:
    ```bash
-   ros2 launch lo_ros stride_lo.launch.py robot:=default config:=/abs/path/my_robot.yaml \
+   ros2 launch stride_ros stride_lo.launch.py robot:=default config:=/abs/path/my_robot.yaml \
      requests:=true rviz:=false
    ```
 3. Keep `scan.time_quantum: 0` and start with `imu.time_offset: 0`. The non-zero values in `anymal_c.yaml` calibrate the ANYmal C Gazebo *simulator*, not real hardware.
 4. Self-filter: give a URDF (`self_filter.robot_description_topic` or `self_filter.urdf_file`) plus joints if the legs are in view. Otherwise set a `leg_box`.
-5. Record a bag with ground truth (mocap, RTK or a survey) and measure `imu.time_offset` with `lo_tools/scripts/time_offset.py`. Then tune `cov.kappa` and `degeneracy.lambda_min` per [TUNING.md](TUNING.md) with `bag_suite.py` / `evaluate.py`. Target: mean NEES 4–9 and 0 false accepts.
-6. On a Jetson, run `src/lo_ros/scripts/orin_setup.sh` and check timing (median ≤ 25 ms, p99 ≤ 50 ms) in `/diagnostics`.
+5. Record a bag with ground truth (mocap, RTK or a survey) and measure `imu.time_offset` with `stride_tools/scripts/time_offset.py`. Then tune `cov.kappa` and `degeneracy.lambda_min` per [TUNING.md](TUNING.md) with `bag_suite.py` / `evaluate.py`. Target: mean NEES 4–9 and 0 false accepts.
+6. On a Jetson, run `src/stride_ros/scripts/orin_setup.sh` and check timing (median ≤ 25 ms, p99 ≤ 50 ms) in `/diagnostics`.
 7. Keep your old odometry (FAST-LIO) behind a launch switch until the A/B on your own bags is done.
 
 ## 8. Validation status

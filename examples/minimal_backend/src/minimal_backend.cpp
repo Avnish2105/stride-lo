@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The stride-lo authors
 // The smallest useful STRIDE consumer: the wiring a backend plugin needs, without a solver.
-//  1. When the backend creates a graph node at time t, publish lo_msgs/NodeRequest{stamp = t}
+//  1. When the backend creates a graph node at time t, publish stride_msgs/NodeRequest{stamp = t}
 //     (here: a node every `node_period` s of ROS time; a real backend uses its keyframe times).
 //  2. For each LoFactor: ChainTracker decides usable / chain break; match stamp_i and stamp_j to
-//     node keys; lo_gtsam::toBetweenFactor gives the BetweenFactor<Pose3> in the backend's body
+//     node keys; stride_gtsam::toBetweenFactor gives the BetweenFactor<Pose3> in the backend's body
 //     frame (body_T_base). A real backend adds it to its graph; this one only counts.
 //  3. Never add a factor between two chains: bridge chain breaks with your own IMU/leg factors.
 // See docs/INTEGRATION.md.
@@ -14,15 +16,15 @@
 
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/inference/Symbol.h>
-#include <lo_gtsam_adapter/adapter.hpp>
-#include <lo_msgs/msg/lo_factor.hpp>
-#include <lo_msgs/msg/node_request.hpp>
+#include <stride_gtsam/adapter.hpp>
+#include <stride_msgs/msg/lo_factor.hpp>
+#include <stride_msgs/msg/node_request.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 namespace {
 
 using gtsam::symbol_shorthand::X;
-using lo_msgs::msg::LoFactor;
+using stride_msgs::msg::LoFactor;
 
 class MinimalBackend : public rclcpp::Node
 {
@@ -39,7 +41,7 @@ public:
       body_T_base_ = gtsam::Pose3(gtsam::Rot3::Quaternion(e[6], e[3], e[4], e[5]),
           gtsam::Point3(e[0], e[1], e[2]));
     }
-    request_pub_ = create_publisher<lo_msgs::msg::NodeRequest>(
+    request_pub_ = create_publisher<stride_msgs::msg::NodeRequest>(
       declare_parameter("request_topic", std::string("/stride_lo/node_request")),
       rclcpp::QoS(100).reliable());
     factor_sub_ = create_subscription<LoFactor>(
@@ -58,7 +60,7 @@ private:
   {
     const rclcpp::Time t = now();
     if (t.nanoseconds() == 0) {return;}   // sim time not started yet
-    lo_msgs::msg::NodeRequest rq;
+    stride_msgs::msg::NodeRequest rq;
     rq.stamp = t;
     request_pub_->publish(rq);
     nodes_.emplace(t.nanoseconds(), next_key_++);
@@ -75,15 +77,15 @@ private:
   void onFactor(const LoFactor & f)
   {
     const auto d = tracker_.observe(f);
-    if (!lo_gtsam::ChainTracker::usable(d)) {++dropped_; return;}
-    if (d == lo_gtsam::ChainTracker::Decision::NEW_CHAIN) {
+    if (!stride_gtsam::ChainTracker::usable(d)) {++dropped_; return;}
+    if (d == stride_gtsam::ChainTracker::Decision::NEW_CHAIN) {
       // A real backend keeps going: the IMU factors connect the chains; LO never does.
       RCLCPP_WARN(get_logger(), "LO chain break -> chain %lu", static_cast<unsigned long>(f.chain_id));
     }
-    const auto ki = nodeAt(lo_gtsam::stampNs(f.stamp_i));
-    const auto kj = nodeAt(lo_gtsam::stampNs(f.stamp_j));
+    const auto ki = nodeAt(stride_gtsam::stampNs(f.stamp_i));
+    const auto kj = nodeAt(stride_gtsam::stampNs(f.stamp_j));
     if (!ki || !kj) {++unmatched_; return;}   // e.g. STRIDE in overlap mode
-    const auto between = lo_gtsam::toBetweenFactor(f, *ki, *kj, body_T_base_);
+    const auto between = stride_gtsam::toBetweenFactor(f, *ki, *kj, body_T_base_);
     if (!between) {++rejected_; return;}      // Sigma not SPD: never add
     ++accepted_;
     if (f.health != LoFactor::HEALTH_OK) {++not_ok_;}
@@ -103,9 +105,9 @@ private:
   gtsam::Pose3 body_T_base_;
   std::map<std::int64_t, std::uint64_t> nodes_;
   std::uint64_t next_key_{0};
-  lo_gtsam::ChainTracker tracker_;
+  stride_gtsam::ChainTracker tracker_;
   std::uint64_t accepted_{0}, not_ok_{0}, unmatched_{0}, dropped_{0}, rejected_{0};
-  rclcpp::Publisher<lo_msgs::msg::NodeRequest>::SharedPtr request_pub_;
+  rclcpp::Publisher<stride_msgs::msg::NodeRequest>::SharedPtr request_pub_;
   rclcpp::Subscription<LoFactor>::SharedPtr factor_sub_;
   rclcpp::TimerBase::SharedPtr node_timer_, report_timer_;
 };

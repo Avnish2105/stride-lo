@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(stride_core)
+include("${CMAKE_CURRENT_LIST_DIR}/stride_synthTargets.cmake")
+check_required_components(stride_synth)

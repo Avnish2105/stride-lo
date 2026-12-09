@@ -19,10 +19,10 @@ factor, and it would rather emit nothing than emit something tight and wrong.
                  └───────────────┬────────────────────────────────────────┘
                                  ▼
                     ┌────────────────────────┐   ~/odometry, ~/pose, ~/path   (viz / debug)
-                    │  stride_lo (lo_ros)    │── ~/deskewed, ~/local_map
+                    │  stride_lo (stride_ros)    │── ~/deskewed, ~/local_map
                     │  lifecycle node        │── /diagnostics, black box MCAP on failure
-                    │  └─ lo::Pipeline       │
-                    │     (lo_core, no ROS)  │── ~/factor  (lo_msgs/LoFactor) ─────┐
+                    │  └─ stride::Pipeline       │
+                    │     (stride_core, no ROS)  │── ~/factor  (stride_msgs/LoFactor) ─────┐
                     └───────────▲────────────┘                                     ▼
                                 │ NodeRequest(stamp)  "give me a factor ending here"   backend
                                 │ graph odometry      (optional translation seed)    (GTSAM,
@@ -31,7 +31,7 @@ factor, and it would rather emit nothing than emit something tight and wrong.
 
 A `LoFactor` is `T_ij` (base frame, i → j), a 6×6 covariance in `[rx ry rz tx ty tz]` order,
 a health (`OK` / `DEGRADED` / `LOW_CONFIDENCE`), flags saying *why*, and a `chain_id`. The
-backend wraps it as `BetweenFactor<Pose3>` (`lo_gtsam_adapter` does exactly that).
+backend wraps it as `BetweenFactor<Pose3>` (`stride_gtsam` does exactly that).
 
 ## 2. The three invariants that shape everything
 
@@ -48,32 +48,32 @@ Most of the odd-looking code exists to protect one of these (full list: the hard
 ```
                       small_gicp (vendored, patched copy in .stride_patched/)
                           │
-                       lo_core ◄──────────────── the product. ROS-free C++17.
+                       stride_core ◄──────────────── the product. ROS-free C++17.
                      ┌────┴─────┬───────────────┐
-                 lo_synth    lo_ros ◄── lo_msgs ─► lo_gtsam_adapter (+GTSAM)
+                 stride_synth    stride_ros ◄── stride_msgs ─► stride_gtsam (+GTSAM)
               (simulator,  (ROS node)              (backend glue, demo graph)
                fault suite)    │                         │
                      └────┬────┴──────────┬──────────────┘
-                       lo_tools         lo_sim (+Gazebo Harmonic)
+                       stride_tools         stride_sim (+Gazebo Harmonic)
                (replay, evaluate,     (live synthetic robot rig)
                 suites, launcher)
 ```
 
 | Package | Kind | Holds | You touch it when… |
 |---|---|---|---|
-| `lo_core` | plain CMake, no ROS | `lo::Pipeline` and every stage | changing the algorithm, checks, Σ |
-| `lo_synth` | plain CMake, no ROS | Mid-360-like ray caster, 13 scenarios, faults, metrics | adding a scenario or a fault test |
-| `lo_msgs` | ROS interfaces | `LoFactor`, `NodeRequest` | changing the contract with the backend (rare, breaking) |
-| `lo_ros` | ROS 2 | lifecycle node, supervisor, params ↔ `Config`, URDF → kinematics, black box, launch, configs | ROS wiring, parameters, a new robot config |
-| `lo_gtsam_adapter` | ROS 2 + GTSAM | `toBetweenFactor`, `ChainTracker`, `lo_graph_demo` | how a backend consumes factors |
-| `lo_lio_example` | ROS 2 + GTSAM | example LIO backend: Livox IMU preintegration + STRIDE factors, fixed-lag iSAM2, `lio_offline`, `lio_node` (I51) | fusing STRIDE with an IMU |
-| `lo_tools` | ROS 2 | `lo_replay`, `evaluate.py`, `bag_suite.py`, fault injector, soak, launcher GUI | measuring anything on bags |
-| `lo_sim` | ROS 2 + Gazebo | sensor rig, world generator, `KinematicRig` plugin | live demo / end-to-end runs |
+| `stride_core` | plain CMake, no ROS | `stride::Pipeline` and every stage | changing the algorithm, checks, Σ |
+| `stride_synth` | plain CMake, no ROS | Mid-360-like ray caster, 13 scenarios, faults, metrics | adding a scenario or a fault test |
+| `stride_msgs` | ROS interfaces | `LoFactor`, `NodeRequest` | changing the contract with the backend (rare, breaking) |
+| `stride_ros` | ROS 2 | lifecycle node, supervisor, params ↔ `Config`, URDF → kinematics, black box, launch, configs | ROS wiring, parameters, a new robot config |
+| `stride_gtsam` | ROS 2 + GTSAM | `toBetweenFactor`, `ChainTracker`, `lo_graph_demo` | how a backend consumes factors |
+| `stride_lio_example` | ROS 2 + GTSAM | example LIO backend: Livox IMU preintegration + STRIDE factors, fixed-lag iSAM2, `lio_offline`, `lio_node` (I51) | fusing STRIDE with an IMU |
+| `stride_tools` | ROS 2 | `lo_replay`, `evaluate.py`, `bag_suite.py`, fault injector, soak, launcher GUI | measuring anything on bags |
+| `stride_sim` | ROS 2 + Gazebo | sensor rig, world generator, `KinematicRig` plugin | live demo / end-to-end runs |
 
-Hard boundary: **GTSAM never enters `lo_core`**, and `lo_core` never includes ROS. The node
+Hard boundary: **GTSAM never enters `stride_core`**, and `stride_core` never includes ROS. The node
 converts messages to plain structs and calls the pipeline.
 
-## 4. Inside `lo::Pipeline`: the life of one scan
+## 4. Inside `stride::Pipeline`: the life of one scan
 
 Inputs arrive in any order with their message time (`addImu`, `addJoints`, `addGraphOdom`,
 `addNodeRequest`, `addPtpOffset`). Then `process(scan)` runs stages S0–S9:
@@ -96,7 +96,7 @@ process(scan) ─ S0 validate + clock health ─ IMU status ─ reference time (
 answerRequests()   requests that arrived after their scan, answered from the records
 ```
 
-Where each stage lives (`src/lo_core/`):
+Where each stage lives (`src/stride_core/`):
 
 | Stage | Header dir / file | Source |
 |---|---|---|
@@ -151,7 +151,7 @@ first failing check (order = evaluation order, `types/flags.hpp`).
 - `chain_id` = stamp of the chain's first frame; it changes on re-INIT after LOST.
 - Message time drives every decision; wall time is only for timing stats.
 
-## 6. ROS node at runtime (`lo_ros::LoNode`)
+## 6. ROS node at runtime (`stride_ros::LoNode`)
 
 ```
  executor thread                       worker thread (owns the Pipeline)
@@ -166,8 +166,8 @@ first failing check (order = evaluation order, `types/flags.hpp`).
   `lo_supervisor` retries and re-drives a respawned process.
 - **Watchdogs:** LiDAR stop, IMU lost, joints lost → `/diagnostics` at 1 Hz.
 - **Black box:** 20 s rings dumped to MCAP on LOST / ERROR, with config hash and git SHA.
-- **Config:** `src/lo_ros/config/*.yaml` (`default`, `anymal_c`, `stride_rig`,
-  `robot_template`) → `params.cpp` → `lo::Config` → `validate()`.
+- **Config:** `src/stride_ros/config/*.yaml` (`default`, `anymal_c`, `stride_rig`,
+  `robot_template`) → `params.cpp` → `stride::Config` → `validate()`.
 
 ## 7. How you check that it works
 
@@ -175,12 +175,12 @@ Fastest first. Section 8 has the commands.
 
 | Level | Tool | Time | Answers |
 |---|---|---|---|
-| unit | `lo_core` gtest (33) | seconds | conventions, stages, state machine |
-| ROS glue | `lo_ros`, `lo_gtsam_adapter` gtest | seconds | params, conversions, GTSAM marginals = Σ |
-| synthetic | `lo_synth` tests (fault suite, determinism, 0 allocations) | minutes | 0 false accepts, accuracy targets, bit-identical |
+| unit | `stride_core` gtest (33) | seconds | conventions, stages, state machine |
+| ROS glue | `stride_ros`, `stride_gtsam` gtest | seconds | params, conversions, GTSAM marginals = Σ |
+| synthetic | `stride_synth` tests (fault suite, determinism, 0 allocations) | minutes | 0 false accepts, accuracy targets, bit-identical |
 | bags | `lo_replay` + `evaluate.py`, `bag_suite.py` | minutes per bag | RPE, NEES, availability, timing vs truth |
 | faults on bags | `fault_inject.py`, `run_fault_suite.sh` | tens of min | 0 false accepts under injected faults |
-| live | `live_check.sh`, `ros2 launch lo_sim sim.launch.py` | real time | the node + supervisor + demo graph end to end |
+| live | `live_check.sh`, `ros2 launch stride_sim sim.launch.py` | real time | the node + supervisor + demo graph end to end |
 
 Metrics: **RPE** (accuracy), **NEES** (is Σ honest; ≈ 3–6 is good here, ≫ 40 = false accept),
 **availability** (fraction of requests answered), **false accepts** (must be 0).
@@ -203,13 +203,13 @@ Build outputs: `build/ install/ log/` (Release), `build_<san>/ install_<san>/ lo
 
 | Change | Start at | Then verify with |
 |---|---|---|
-| a registration / integrity threshold | `config/config.hpp` (defaults) + `lo_ros/config/*.yaml` | `test.sh`, then `bag_suite.py` before/after |
+| a registration / integrity threshold | `config/config.hpp` (defaults) + `stride_ros/config/*.yaml` | `test.sh`, then `bag_suite.py` before/after |
 | covariance scaling (κ, floor, λ_min) | `integrity/`, [TUNING.md](TUNING.md) | NEES and false accepts with `bag_suite.py` |
-| a new robot | `lo_ros/config/robot_template.yaml`, [INTEGRATION.md](INTEGRATION.md) | `live_check.sh` on its bags |
-| a backend consuming factors | `lo_gtsam_adapter/adapter.hpp`, `examples/minimal_backend`, `lo_lio_example` (IMU fusion) | `scripts/check_consumer.sh` |
-| a new fault case | `lo_synth/src/scene.cpp` / `simulator.cpp`, `faultSuiteNames()` | `test.sh --packages-select lo_synth` |
+| a new robot | `stride_ros/config/robot_template.yaml`, [INTEGRATION.md](INTEGRATION.md) | `live_check.sh` on its bags |
+| a backend consuming factors | `stride_gtsam/adapter.hpp`, `examples/minimal_backend`, `stride_lio_example` (IMU fusion) | `scripts/check_consumer.sh` |
+| a new fault case | `stride_synth/src/scene.cpp` / `simulator.cpp`, `faultSuiteNames()` | `test.sh --packages-select stride_synth` |
 | small_gicp behaviour | a new `patches/small_gicp/*.patch` (never edit vendored code), [SMALL_GICP.md](SMALL_GICP.md) | full `test.sh` + determinism hash |
-| a ROS topic / param | `lo_ros/src/lo_node.cpp`, `params.cpp` | `test_params`, `live_check.sh` |
+| a ROS topic / param | `stride_ros/src/lo_node.cpp`, `params.cpp` | `test_params`, `live_check.sh` |
 
 ## 10. Document map
 

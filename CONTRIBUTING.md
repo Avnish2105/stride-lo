@@ -16,9 +16,9 @@ of them will not be merged, however much it improves accuracy.
 2. **Never confidently wrong.** Every failed check means no factor, or Σ inflated in the
    directions in doubt. A missing factor is fine. A tight wrong factor is not.
 3. **Covariance order is `[rx ry rz tx ty tz]`, right (body-frame) perturbation, base frame.**
-   Sophus uses `[trans, rot]`, so touch it only through `lo_core/types/se3.hpp`.
-4. **`lo_core` is ROS-free C++17.** It depends on exactly Eigen, Sophus, small_gicp and OpenMP:
-   no PCL, no GTSAM, no CUDA. GTSAM lives only in `lo_gtsam_adapter` and the examples.
+   Sophus uses `[trans, rot]`, so touch it only through `stride_core/types/se3.hpp`.
+4. **`stride_core` is ROS-free C++17.** It depends on exactly Eigen, Sophus, small_gicp and OpenMP:
+   no PCL, no GTSAM, no CUDA. GTSAM lives only in `stride_gtsam` and the examples.
 5. **Zero heap allocations per scan after warm-up.** Size buffers from `limits.*` at
    construction. The allocation-counter test must stay at 0.
 6. **Deterministic.** Decisions use message time only; the wall clock is used only for timing
@@ -35,10 +35,10 @@ of them will not be merged, however much it improves accuracy.
 ## Build and test
 
 ```bash
-scripts/build.sh --packages-select lo_core          # only what changed (--packages-above lo_core: + dependents)
-scripts/test.sh --quick --packages-select lo_core   # seconds
-scripts/test.sh --quick                             # unit, allocation and determinism tests
-scripts/test.sh                                     # everything, including the fault suite: before a PR
+scripts/build.sh --packages-select stride_core          # only what changed (--packages-above: + dependents)
+scripts/test.sh --quick --packages-select stride_core   # seconds
+scripts/test.sh --quick                                 # unit, allocation and determinism tests
+scripts/test.sh                                         # everything, incl. the fault suite: before a PR
 ```
 
 Run these inside the dev container, or from the host prefixed with `scripts/dc run --rm dev`.
@@ -50,7 +50,7 @@ Run these inside the dev container, or from the host prefixed with `scripts/dc r
   availability and timing, before and after, on the same bags, plus the fault suite result.
   No numbers, no claimed improvement.
 - **New behaviour goes behind a parameter.** Add it with a default, a range and units in
-  `lo_core/config/schema.hpp`. When it is off, output must stay bit-identical.
+  `stride_core/config/schema.hpp`. When it is off, output must stay bit-identical.
 - **Record new design choices** in [docs/DECISIONS.md](docs/DECISIONS.md) as a new row, and cite
   its id in the code.
 - **`scripts/test.sh` passes in full.** CI runs the same.

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # STRIDE LO launcher (VS Code status bar "STRIDE: Launch", or run it in the dev container):
 # starts the shared screen (scripts/screen) and opens the launcher window on it, where you pick
 # simulation or bag replay, Gazebo / RViz / record, and press Launch. Watch and use it in the
@@ -16,7 +18,7 @@ if [[ ! -f /.dockerenv ]]; then
 fi
 set +u
 source /usr/local/bin/stride_env.sh
-if [[ ! -f install/lo_tools/lib/lo_tools/stride_launcher.py ]]; then
+if [[ ! -f install/stride_tools/lib/stride_tools/stride_launcher.py ]]; then
   echo "Building the workspace (first run)…"
   scripts/build.sh
 fi
@@ -26,11 +28,11 @@ scripts/screen start
 url="$(scripts/screen url)"
 [[ -n "${BROWSER:-}" && -z "${STRIDE_NO_BROWSER:-}" ]] && "$BROWSER" "$url" >/dev/null 2>&1 || true
 
-if pgrep -f '^python3 [^ ]*lo_tools/stride_launcher.py' >/dev/null; then
+if pgrep -f '^python3 [^ ]*stride_tools/stride_launcher.py' >/dev/null; then
   echo "The launcher window is already open on the shared screen: $url"; exit 0
 fi
 unset WAYLAND_DISPLAY
 export DISPLAY="$(scripts/screen display)" LIBGL_ALWAYS_SOFTWARE=1
-setsid python3 "$(ros2 pkg prefix lo_tools)/lib/lo_tools/stride_launcher.py" \
+setsid python3 "$(ros2 pkg prefix stride_tools)/lib/stride_tools/stride_launcher.py" \
   >>data/launcher.log 2>&1 < /dev/null &
 echo "Launcher window opened on the shared screen: $url"

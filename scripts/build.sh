@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # Build the STRIDE workspace. Run inside the image:
 #   scripts/dc run --rm dev scripts/build.sh                         Release, whole workspace
 #   scripts/dc run --rm dev scripts/build.sh --sanitizer=address     ASan into build_address/ ...
-#   scripts/dc run --rm dev scripts/build.sh --packages-select lo_core   (extra args -> colcon)
+#   scripts/dc run --rm dev scripts/build.sh --packages-select stride_core   (extra args -> colcon)
 # (Inside the dev container drop the `scripts/dc run --rm dev` prefix.)
 # Sanitizers: address | undefined | thread. Parallelism: BUILD_JOBS compile jobs (default 3) per
 # package x BUILD_WORKERS packages (default 2, colcon_defaults.yaml). VERBOSE=1: full output.
 # Useful colcon selections (any colcon build option is passed through):
-#   --packages-select lo_core          just this package
-#   --packages-above lo_core           this package and everything that depends on it
-#   --packages-up-to lo_tools          this package and its dependencies
+#   --packages-select stride_core          just this package
+#   --packages-above stride_core           this package and everything that depends on it
+#   --packages-up-to stride_tools          this package and its dependencies
 #   --packages-select-build-failed     retry what failed last time
 #
 # small_gicp: src/third_party/small_gicp stays pristine (it has a COLCON_IGNORE). This script

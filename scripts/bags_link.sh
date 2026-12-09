@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # Prepare data/bags (gitignored), the host path mounted read-only at /data/bags by the
 # devcontainer (initializeCommand) and by scripts/dc. Bags are optional:
 #   STRIDE_BAGS_DIR set   -> data/bags links to it

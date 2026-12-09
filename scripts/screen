@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # The shared STRIDE screen: a virtual display (Xvfb :99) in the dev container that Gazebo and
 # RViz draw on. You watch / use it in a browser (noVNC, port 6080, forwarded by VS Code);
 # `shot` saves screenshots of the same display. Nothing touches your real desktop.

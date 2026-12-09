@@ -15,7 +15,7 @@ no longer applies stops the build. Patch paths are relative to the repo root.
 
 Each patch defines a marker macro (`SMALL_GICP_STRIDE_FIXED_VOXELMAP`,
 `SMALL_GICP_STRIDE_DETERMINISTIC_OMP`, `SMALL_GICP_STRIDE_KDTREE_REBUILD`,
-`SMALL_GICP_STRIDE_GEMAN_MCCLURE`); `lo_core/third_party/small_gicp_check.hpp` refuses to compile
+`SMALL_GICP_STRIDE_GEMAN_MCCLURE`); `stride_core/third_party/small_gicp_check.hpp` refuses to compile
 against an unpatched small_gicp.
 
 Re-vendoring: `scripts/vendor_small_gicp.sh <tag>`, then `scripts/patch_small_gicp.sh` (or a

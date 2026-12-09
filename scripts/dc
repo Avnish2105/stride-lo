@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # docker compose wrapper for STRIDE (run from the host).
 #   scripts/dc build dev                      build the dev image (ci: scripts/dc build ci)
 #   scripts/dc run --rm dev scripts/build.sh  any command inside the container

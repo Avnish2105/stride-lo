@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use stride-lo in your research, please cite it as below."
+title: "stride-lo: integrity-checked LiDAR odometry factors"
+type: software
+authors:
+  - given-names: Avnish
+license: Apache-2.0
+repository-code: "https://github.com/Avnish2105/stride-lo"
+keywords:
+  - lidar odometry
+  - state estimation
+  - factor graph
+  - covariance
+  - ROS 2

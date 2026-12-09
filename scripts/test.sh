@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # Run all tests of a built workspace (inside the image):
 #   scripts/dc run --rm dev scripts/test.sh                       Release build
 #   scripts/dc run --rm dev scripts/test.sh --sanitizer=thread    sanitizer build
-#   scripts/dc run --rm dev scripts/test.sh --packages-select lo_core
+#   scripts/dc run --rm dev scripts/test.sh --packages-select stride_core
 #   scripts/dc run --rm dev scripts/test.sh --quick       skip tests labelled `slow` (the
 #                                                         synthetic fault suite): inner loop
 # (Inside the dev container drop the `scripts/dc run --rm dev` prefix.)
@@ -26,10 +28,10 @@ done
 suffix=""
 [ -n "$sanitizer" ] && suffix="_${sanitizer}"
 skip=(small_gicp)
-# Sanitizer runs skip lo_gtsam_adapter: the prebuilt GTSAM is not instrumented, and Eigen's
+# Sanitizer runs skip stride_gtsam: the prebuilt GTSAM is not instrumented, and Eigen's
 # aligned allocations crossing into it are reported as bad frees (ASan). The adapter's tests
 # run in the Release build.
-[ -n "$sanitizer" ] && skip+=(lo_gtsam_adapter)
+[ -n "$sanitizer" ] && skip+=(stride_gtsam)
 if [ -z "${AMENT_PREFIX_PATH:-}" ] || [ -z "${STRIDE_UNDERLAY:-}" ]; then
   source /usr/local/bin/stride_env.sh
 fi

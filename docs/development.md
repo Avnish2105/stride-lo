@@ -14,7 +14,7 @@ scripts/dc build dev
 scripts/dc run --rm dev scripts/build.sh                      # Release, -Wall -Werror
 scripts/dc run --rm dev scripts/test.sh                       # all tests (unit, fault suite, determinism, allocations)
 scripts/dc run --rm dev scripts/test.sh --quick               # skip the slow fault suite
-scripts/dc run --rm dev scripts/build.sh --packages-select lo_core   # any colcon selection
+scripts/dc run --rm dev scripts/build.sh --packages-select stride_core   # any colcon selection
 scripts/dc run --rm dev scripts/build.sh --sanitizer=address  # also undefined | thread
 ```
 
@@ -45,7 +45,7 @@ The launcher window has every option:
 
 - **Simulation**: scenario (`crowd room warehouse corridor open_field stairs turn180`), seed,
   rate, Gazebo world, Gazebo window, RViz, STRIDE + GTSAM graph demo, record a bag (into `data/`).
-  No recorded data is needed: `lo_sim` generates the Mid-360 scans, the IMU and ground truth live.
+  No recorded data is needed: `stride_sim` generates the Mid-360 scans, the IMU and ground truth live.
 - **Replay a bag**: pick a bag directory. Robot, ground-truth topic and IMU topic are filled in from
   its `metadata.yaml`. STRIDE runs live on it, and the bag's own recorded STRIDE outputs are not
   replayed.
@@ -74,8 +74,8 @@ Without the launcher, the same thing by hand (in the container):
 
 ```bash
 scripts/screen start && export DISPLAY=:99
-ros2 launch lo_sim sim.launch.py scenario:=crowd                    # Gazebo + RViz + STRIDE
-ros2 launch lo_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz only
+ros2 launch stride_sim sim.launch.py scenario:=crowd                    # Gazebo + RViz + STRIDE
+ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz only
 ```
 
 ## Scripts and tools
@@ -93,10 +93,10 @@ ros2 launch lo_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz only
 | `scripts/screen` | the shared screen: `start`, `stop`, `status`, `url`, `shot [all\|rviz\|gazebo\|launcher]`. |
 | `scripts/stop_all.sh` | ■ Stop button: stops the running launch; `--screen` also closes the screen. |
 | `stride_launcher.py` | the launcher window itself. |
-| `lo_viz.py` (lo_sim) | RViz helper: aligns LO/graph to ground truth, paths, robot TF, status text. Viz only. |
+| `lo_viz.py` (stride_sim) | RViz helper: aligns LO/graph to ground truth, paths, robot TF, status text. Viz only. |
 | `lo_replay` | runs the pipeline over a bag offline, deterministic, writes an output bag + `summary.json`. |
-| `lo_synth_bag <scenario> <out>` | writes a synthetic scenario as an MCAP bag with the real drivers' topics. |
-| `lo_synth_run suite` | the 13 synthetic scenarios incl. 11 fault cases, no ROS graph needed. |
+| `stride_synth_bag <scenario> <out>` | writes a synthetic scenario as an MCAP bag with the real drivers' topics. |
+| `stride_synth_run suite` | the 13 synthetic scenarios incl. 11 fault cases, no ROS graph needed. |
 | `evaluate.py OUT` | RPE, NEES, false accepts, availability against ground truth (`--plot`, `--json`). |
 | `bag_suite.py OUT BAG...` | replay + evaluate a set of bags into one `SUITE.md` table. |
 | `fault_inject.py IN OUT --fault ...` | IMU dropout, clock jump, PTP drift, point dropout, blocked lens, leg points, vibration. |
@@ -110,11 +110,11 @@ ros2 launch lo_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz only
 | `grandtour_convert.py RAW OUT` | converts a GrandTour mission into one ROS 2 bag with STRIDE's topics. |
 | `rtk_slam_eval.py BENCH_DIR` | scores trajectories at the RTK-SLAM dataset's surveyed checkpoints. |
 
-`lo_tools` entries run as `ros2 run lo_tools <name>`; `lo_synth_run` is on `PATH` after `source install/setup.bash`.
+`stride_tools` entries run as `ros2 run stride_tools <name>`; `stride_synth_run` is on `PATH` after `source install/setup.bash`.
 
 ## Data
 
-Bags are optional and not in git: the synthetic simulator (`lo_synth`, `lo_sim`) needs none.
+Bags are optional and not in git: the synthetic simulator (`stride_synth`, `stride_sim`) needs none.
 `scripts/bags_link.sh` (run by `scripts/dc` and by the devcontainer's `initializeCommand`) makes
 `data/bags` a link to `STRIDE_BAGS_DIR`, keeps an existing link, or creates an empty directory
 (you can also copy bags into `data/bags`); it is mounted read-only at `/data/bags`, so the

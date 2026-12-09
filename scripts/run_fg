@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 """run_fg CMD [ARGS...]: exec CMD with SIGINT at its default disposition.
 
 A process started in the background by a non-interactive shell (the launcher's commands, `&` in

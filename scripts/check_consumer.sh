@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The stride-lo authors
 # Prove that stride-lo is consumable from another workspace (docs/INTEGRATION.md):
 #  1. build examples/minimal_backend in a fresh workspace with only stride-lo's install/ as the
-#     underlay (exports of lo_msgs, lo_gtsam_adapter, GTSAM);
+#     underlay (exports of stride_msgs, stride_gtsam, GTSAM);
 #  2. with a BAG: play it live against stride_lo (request mode) and the example backend, and
 #     require > 0 accepted factors, 0 rejected (non-SPD) and 0 unmatched.
 #   scripts/dc run --rm dev scripts/check_consumer.sh [BAG] [DURATION_S] [ROBOT]
@@ -44,7 +46,7 @@ cleanup() {
   for p in "${pids[@]}"; do kill -KILL -- "-$p" 2>/dev/null || true; done
 }
 trap cleanup EXIT
-setsid ros2 launch lo_ros stride_lo.launch.py robot:="$robot" use_sim_time:=true requests:=true \
+setsid ros2 launch stride_ros stride_lo.launch.py robot:="$robot" use_sim_time:=true requests:=true \
   rviz:=false respawn:=false > "${cws}/launch.log" 2>&1 &
 pids+=($!)
 # the executable itself, not `ros2 run` (its Python wrapper does not forward signals)

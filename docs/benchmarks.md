@@ -4,7 +4,7 @@ STRIDE emits relative-pose factors, not a fused pose. To compare it with odometr
 such as FAST-LIO2 and KISS-ICP, its factors are chained into a trajectory (or fused by the
 reference GTSAM backend where stated) and scored with the same tools and ground truth as
 the other methods. Every number below is from one x86 laptop, 2 threads per method, one job
-at a time unless noted. Scoring code: `src/lo_tools/scripts/trajmath.py` (unit-tested), driven
+at a time unless noted. Scoring code: `src/stride_tools/scripts/trajmath.py` (unit-tested), driven
 by `benchmark.py` and `evaluate.py`.
 
 What STRIDE reports that the others do not: a calibrated 6×6 covariance per factor, checked
@@ -17,7 +17,7 @@ dropping some factors.
 Real legged-robot data with 6-DoF ground truth from the
 [GrandTour dataset](https://grand-tour.leggedrobotics.com) (ETH RSL). 31 missions have clean
 ground truth (missions where independent references disagree were excluded before tuning).
-Config: [`anymal_d_grandtour.yaml`](../src/lo_ros/config/anymal_d_grandtour.yaml). Bags are
+Config: [`anymal_d_grandtour.yaml`](../src/stride_ros/config/anymal_d_grandtour.yaml). Bags are
 converted with `grandtour_convert.py`.
 
 Inputs to STRIDE: Mid-360 points, the Mid-360's internal gyro (deskew, seed, rejection only),
@@ -46,7 +46,7 @@ The University of Stuttgart [RTK-SLAM dataset](https://rtk-slam-dataset.github.i
 Ground truth is 87 surveyed checkpoints, so the metric is the dataset's own SE3 checkpoint RMSE
 (one rigid alignment). The baselines are the dataset's published trajectories. FAST-LIO-SAM and
 OKVIS2-X are full SLAM / visual-inertial systems with loop closure. STRIDE is drift-only LiDAR
-odometry. Config: [`rtk_slam_handheld.yaml`](../src/lo_ros/config/rtk_slam_handheld.yaml),
+odometry. Config: [`rtk_slam_handheld.yaml`](../src/stride_ros/config/rtk_slam_handheld.yaml),
 scorer `rtk_slam_eval.py`.
 
 | sequence | FAST-LIO-SAM | OKVIS-LVIG | OKVIS-VIG | STRIDE |
@@ -70,7 +70,7 @@ accurate to a few cm.
 
 Gazebo runs of a trotting ANYmal C (outdoor yard, rough terrain), with 1 kHz ground truth.
 STRIDE's RPE over 10 m is 0.14 % (FAST-LIO 0.26 % on the same segments), with 0 false accepts.
-These bags are not public. The synthetic suite in `lo_synth` (13 scenarios including 11 fault
+These bags are not public. The synthetic suite in `stride_synth` (13 scenarios including 11 fault
 cases) runs in CI and gives 0 false accepts.
 
 ## Timing
