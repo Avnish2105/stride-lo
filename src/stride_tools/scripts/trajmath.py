@@ -65,6 +65,46 @@ def inv(T):
     return Ti
 
 
+def so3_exp(w):
+    th = float(np.linalg.norm(w))
+    K = skew(w)
+    if th < 1e-12:
+        return np.eye(3) + K
+    return np.eye(3) + math.sin(th) / th * K + (1 - math.cos(th)) / th ** 2 * K @ K
+
+
+def gyro_rotation(t_ns, w, a_ns, b_ns):
+    """Rotation from time a to b (a <= b) integrated from gyro samples w (N x 3, rad/s; between
+    two stamps the mean of the two samples), expressed in the gyro frame at a."""
+    R = np.eye(3)
+    i = max(int(np.searchsorted(t_ns, a_ns, side='right')) - 1, 0)
+    t = a_ns
+    while t < b_ns and i < len(t_ns):
+        t_next = t_ns[i + 1] if i + 1 < len(t_ns) else b_ns
+        dt = (min(t_next, b_ns) - t) * 1e-9
+        if dt > 0:
+            wi = 0.5 * (w[i] + w[i + 1]) if i + 1 < len(t_ns) else w[i]
+            R = R @ so3_exp(wi * dt)
+        t = min(t_next, b_ns)
+        i += 1
+    return R
+
+
+def anchored_rotation(gt, t_ns, w, ti, tj):
+    """Relative rotation ti -> tj from ground truth at its own stamps nearest ti and tj, bridged to
+    ti and tj with the gyro (gyro frame = GT body frame). Interpolating a 10 Hz GT across fast
+    handheld turns is off by up to ~1.6 deg per 0.1 s (Hilti 2022 Exp14), more than a factor's
+    own error; the gyro over the few-ms gaps is not. Returns (R, largest gap [s]) or (None, 0)."""
+    if len(gt) < 2:
+        return None, 0.0
+    a = int(np.argmin(np.abs(gt.t - ti)))
+    b = int(np.argmin(np.abs(gt.t - tj)))
+    Ra = gyro_rotation(t_ns, w, ti, gt.t[a]) if gt.t[a] >= ti else gyro_rotation(t_ns, w, gt.t[a], ti).T
+    Rb = gyro_rotation(t_ns, w, gt.t[b], tj) if tj >= gt.t[b] else gyro_rotation(t_ns, w, tj, gt.t[b]).T
+    R = Ra @ (gt.T[a][:3, :3].T @ gt.T[b][:3, :3]) @ Rb
+    return R, max(abs(int(gt.t[a]) - ti), abs(int(gt.t[b]) - tj)) * 1e-9
+
+
 def slerp_R(R0, R1, a):
     w = so3_log(R0.T @ R1)
     th = np.linalg.norm(w)

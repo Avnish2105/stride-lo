@@ -8,7 +8,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'scripts'))
-from trajmath import (R_to_quat, Trajectory, ate, bridged, checkpoint_ate, coverage, interval_errors,  # noqa: E402
+from trajmath import (R_to_quat, Trajectory, anchored_rotation, ate, bridged, checkpoint_ate, coverage, interval_errors,  # noqa: E402
                       quat_to_R, read_segmented_tum, read_tum, rpe, write_segmented_tum, write_tum)
 
 
@@ -138,3 +138,37 @@ def test_segmented_tum_round_trip(tmp_path):
     write_segmented_tum(str(p), segs)
     back = read_segmented_tum(str(p))
     assert [len(s) for s in back] == [50, len(gt) - 50]
+
+
+def test_anchored_rotation_matches_constant_rate_turn():
+    # 10 Hz GT of a 60 deg/s yaw turn with an extra wobble the slerp cannot follow; gyro at 400 Hz
+    rate = math.radians(60.0)
+    wob = lambda t: 0.02 * math.sin(2 * math.pi * 7.0 * t)          # rad, 7 Hz roll wobble
+    def R_true(t):
+        return rotz(rate * t) @ np.array([[1, 0, 0], [0, math.cos(wob(t)), -math.sin(wob(t))],
+                                          [0, math.sin(wob(t)), math.cos(wob(t))]])
+    gt_t = np.arange(0, 2.0, 0.1)
+    def T_of(t):
+        T = np.eye(4); T[:3, :3] = R_true(t); return T
+    gt = Trajectory([int(t * 1e9) for t in gt_t], [T_of(t) for t in gt_t])
+    imu_t = np.arange(0, 2.0, 0.0025)
+    w = []
+    for t in imu_t:   # body rate from finite differences of the true rotation
+        dR = R_true(t).T @ R_true(t + 1e-5)
+        w.append(np.array([dR[2, 1] - dR[1, 2], dR[0, 2] - dR[2, 0], dR[1, 0] - dR[0, 1]]) / 2e-5)
+    ti, tj = int(0.524e9), int(0.624e9)                            # 24 ms off the GT stamps
+    R, gap = anchored_rotation(gt, (imu_t * 1e9).astype(np.int64), np.array(w), ti, tj)
+    truth = R_true(0.524).T @ R_true(0.624)
+    err = np.linalg.norm(so3_log_test(truth.T @ R))
+    interp = gt.at(ti)[:3, :3].T @ gt.at(tj)[:3, :3]
+    err_interp = np.linalg.norm(so3_log_test(truth.T @ interp))
+    assert gap < 0.03
+    assert err < 1e-3 < err_interp
+
+
+def so3_log_test(R):
+    c = max(-1.0, min(1.0, (np.trace(R) - 1.0) / 2.0))
+    th = math.acos(c)
+    if th < 1e-9:
+        return np.zeros(3)
+    return th / (2 * math.sin(th)) * np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])

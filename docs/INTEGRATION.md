@@ -50,10 +50,12 @@ Start from a preset in [`src/stride_ros/config/sensors/`](../src/stride_ros/conf
 | `livox_mid360` | CustomMsg (`xfer_format: 1`) | livox_ros_driver2 | Validated on recorded data: GrandTour, RTK-SLAM ([benchmarks](benchmarks.md)). |
 | `ouster_os1` | PointCloud2, `t` uint32 ns | ouster-ros | Driver field layout unit-tested; synthetic spinning-LiDAR fault suite. Not yet run on a recorded Ouster dataset. |
 | `velodyne_vlp16` | PointCloud2, `time` float32 s | velodyne_pointcloud | Same as above. No internal IMU: point `topics.imu` at your own. |
-| `hesai_xt32` | PointCloud2, `timestamp` float64 absolute s | HesaiLidar_ROS_2.0 | Same as above. |
+| `hesai_xt32` | PointCloud2, `timestamp` float64 absolute s | HesaiLidar_ROS_2.0 | Validated on recorded data: Hilti 2022 handheld rig, tuned on one sequence and checked on a second ([benchmarks](benchmarks.md)). Not yet run through the Hesai ROS 2 driver itself. |
 
-**The Ouster, Velodyne and Hesai presets have not been tested on a real sensor or a recorded
-dataset of that sensor.** The maintainers have no such hardware. They hold the drivers' usual
+**The Ouster and Velodyne presets have not been tested on a real sensor or a recorded
+dataset of that sensor.** The maintainers have no such hardware. The Hesai preset was checked on
+the recorded Hilti 2022 dataset only; its rotation Σ terms (`cov.floor_rot_deg`, `cov.rate_rot`)
+come from that data (DECISIONS I67). They hold the drivers' usual
 default topics, frames and QoS; check them against your driver's launch file. If you run one,
 please open a [sensor validation report](https://github.com/Avnish2105/stride-lo/issues/new?template=sensor_validation.yml),
 even if it worked first time. A preset is marked validated here once a report shows 0 false
@@ -323,8 +325,8 @@ Validated (numbers and methods in [benchmarks.md](benchmarks.md)):
   how large the persistent map is.
 
 **Not yet validated:**
-- any LiDAR other than the Livox Mid-360: the Ouster, Velodyne and Hesai presets (section 2.1)
-  wait for a report from someone with the hardware;
+- the Ouster and Velodyne presets (section 2.1) wait for a report from someone with the
+  hardware; the Hesai preset has been run on recorded data only, not on a live sensor;
 - a live run on a robot in the field;
 - Jetson Orin timing on real scans (with `map.persistent` on, the estimate exceeds the 50 ms
   p99 budget on large maps; `map.persistent: false` is the fallback);

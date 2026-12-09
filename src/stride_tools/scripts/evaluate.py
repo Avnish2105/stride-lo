@@ -6,11 +6,15 @@
   ros2 run stride_tools evaluate.py OUT_DIR [--gt /ground_truth/odom] [--segment 10]
                                 [--fastlio /Odometry --fastlio-frame livox_frame_imu]
                                 [--json metrics.json] [--plot plot.png] [--kappa 20]
+                                [--gyro-bag INPUT_BAG [--gyro-topic /imu]]
 
 Metrics (docs/DESIGN.md "Validation and acceptance criteria"):
   RPE translation % and rotation deg/m over SEGMENT-metre GT path segments (LO debug odometry,
   within one chain), factor NEES (6-DoF, GTSAM order, right perturbation, base frame), false
   accepts (NEES > 40), availability (requests answered), and a kappa suggestion (NEES ~ 6).
+  --gyro-bag: also score each factor's rotation against GT at GT's own stamps bridged to the factor
+  stamps with that bag's gyro (needs gyro frame = base frame = GT frame). For low-rate GT of fast
+  motion (handheld 10 Hz GT), whose interpolation error exceeds a factor's own error.
 """
 import argparse
 import os
@@ -32,7 +36,7 @@ FALSE_ACCEPT_NEES = 40.0
 
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from trajmath import (  # noqa: E402,F401  (ROS-free math, shared with benchmark.py)
-    Trajectory, inv, path_length, pose_to_T, quat_to_R, rpe, se3_log, so3_log)
+    Trajectory, anchored_rotation, inv, path_length, pose_to_T, quat_to_R, rpe, se3_log, so3_log)
 
 
 def static_transform(tf_msgs, parent, child):
@@ -86,6 +90,8 @@ def main():
     ap.add_argument('--segment', type=float, default=10.0)
     ap.add_argument('--kappa', type=float, default=None, help='kappa used for this run (for the suggestion)')
     ap.add_argument('--json', default=None)
+    ap.add_argument('--gyro-bag', default=None, help='input bag whose gyro bridges GT stamps to factor stamps')
+    ap.add_argument('--gyro-topic', default='/imu')
     ap.add_argument('--plot', default=None)
     a = ap.parse_args()
 
@@ -108,6 +114,14 @@ def main():
 
     rpe_t, rpe_r, nseg, seg_t, seg_r = rpe(lo, gt, a.segment, chain_of)
 
+    imu_t = imu_w = None
+    if a.gyro_bag:
+        imu = read_bag(a.gyro_bag, [a.gyro_topic])[0][a.gyro_topic]
+        imu_t = np.array([stamp_ns(m.header.stamp) for m in imu], dtype=np.int64)
+        imu_w = np.array([[m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z] for m in imu])
+        order = np.argsort(imu_t)
+        imu_t, imu_w = imu_t[order], imu_w[order]
+    nees_anch, fa_anch, gaps = [], [], []
     nees, nees_t, nees_dir, healths, false_accepts, worst = [], [], [], [], [], []
     for f in data[a.factor]:
         ti, tj = stamp_ns(f.stamp_i), stamp_ns(f.stamp_j)
@@ -126,6 +140,19 @@ def main():
         dg = np.diag(C)
         nees_dir.append(xi ** 2 / np.where(dg > 0, dg, np.inf))   # per direction [rx ry rz tx ty tz]
         healths.append(f.health)
+        if imu_t is not None and len(imu_t) > 1:
+            Rr, gap = anchored_rotation(gt, imu_t, imu_w, ti, tj)
+            if Rr is not None:
+                x = xi.copy()
+                x[:3] = so3_log(Rr.T @ pose_to_T(f.t_ij)[:3, :3])
+                try:
+                    na = float(x @ np.linalg.solve(C, x))
+                except np.linalg.LinAlgError:
+                    na = float('inf')
+                nees_anch.append(na)
+                gaps.append(gap)
+                if na > FALSE_ACCEPT_NEES:
+                    fa_anch.append((ti * 1e-9, tj * 1e-9, na, f.health, f.flags))
         if n > FALSE_ACCEPT_NEES:
             false_accepts.append((ti * 1e-9, tj * 1e-9, n, f.health, f.flags))
         worst.append((n, tj * 1e-9))
@@ -168,6 +195,11 @@ def main():
         m['nees_dir_p95'] = [float(v) for v in np.percentile(z, 95, axis=0)]
     if fl:
         m['fastlio_rpe_trans_pct'], m['fastlio_rpe_rot_deg_per_m'] = fl[0], fl[1]
+    if nees_anch:
+        m['anchored_mean_nees'] = float(np.mean(nees_anch))
+        m['anchored_median_nees'] = float(np.median(nees_anch))
+        m['anchored_false_accepts'] = len(fa_anch)
+        m['anchored_median_gap_s'] = float(np.median(gaps))
     if a.kappa and nees:
         m['kappa_suggested'] = a.kappa * m['mean_nees'] / 6.0
 
@@ -181,6 +213,11 @@ def main():
         print(f"FAST-LIO RPE {fl[0]:.3f} %  {fl[1]:.4f} deg/m")
     if 'kappa_suggested' in m:
         print(f"kappa suggestion for mean NEES 6: {m['kappa_suggested']:.2f} (now {a.kappa:g})")
+    if nees_anch:
+        print(f"GT-anchored rotation (gyro over median {1000 * m['anchored_median_gap_s']:.0f} ms gaps): NEES mean "
+              f"{m['anchored_mean_nees']:.2f} median {m['anchored_median_nees']:.2f}  false accepts {len(fa_anch)}")
+        for fa in fa_anch[:10]:
+            print(f"  ANCHORED FALSE ACCEPT t_i={fa[0]:.3f} t_j={fa[1]:.3f} NEES={fa[2]:.1f} health={fa[3]} flags=0x{fa[4]:x}")
     for fa in false_accepts[:10]:
         print(f"  FALSE ACCEPT t_i={fa[0]:.3f} t_j={fa[1]:.3f} NEES={fa[2]:.1f} health={fa[3]} flags=0x{fa[4]:x}")
     if a.json:
