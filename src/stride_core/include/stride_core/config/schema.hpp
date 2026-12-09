@@ -235,6 +235,10 @@ void visitParams(Config & c, Visitor & v)
     "Gap / after-recovery factors: + rotation 1 sigma per second of factor interval [deg/s]");
   v.number("cov.degenerate_leak", c.cov.degenerate_leak, 0.0, 1.0,
     "Share of a degenerate direction's sigma added across the other directions");
+  v.number("cov.post_degenerate_time", c.cov.post_degenerate_time, 0.0, 60.0,
+    "Window after the last degenerate scan in which seed corrections along its directions are covered [s]");
+  v.number("cov.post_degenerate_scale", c.cov.post_degenerate_scale, 0.0, 100.0,
+    "1 sigma per unit of seed correction along a recently degenerate direction (0 = off)");
 
   // ---- S8 / S9 ----
   v.number("map.insert_dist", c.map.insert_dist, 0.0, 100.0, "Insert after this motion [m]");

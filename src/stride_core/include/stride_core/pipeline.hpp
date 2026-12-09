@@ -192,6 +192,11 @@ private:
   // pose / chain state
   bool has_prev_{false};
   TimeNs t_prev_{0};
+  // directions (LiDAR frame, unit [rot, trans]) of the last scan with a degenerate solve
+  std::array<Vec6, 3> recent_deg_dirs_{Vec6::Zero(), Vec6::Zero(), Vec6::Zero()};
+  int recent_deg_n_{0};
+  TimeNs recent_deg_t_{0};
+  Vec6 recent_deg_twist_{Vec6::Zero()};   ///< LiDAR-frame twist at that scan [rad/s, m/s]
   SE3 T_prev_;                   ///< odom <- lidar at t_prev_ (last accepted scan)
   SE3 T_last_insert_;
   bool has_insert_{false};

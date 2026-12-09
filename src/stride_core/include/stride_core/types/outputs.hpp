@@ -88,6 +88,7 @@ struct ScanResult
   double near_fraction{0};        ///< share of returns within the blockage radius
   double seed_dev_trans{0};       ///< |registration - seed| [m] (debug)
   double seed_dev_rot_deg{0};
+  double post_degenerate_sigma{0};   ///< corridor-exit cover, first recent degenerate dir (debug)
   double max_step_trans{0};       ///< largest solver step [m] (debug)
   double max_step_rot_deg{0};
   double gyro_dev_deg{-1};        ///< |LO vs gyro rotation| of the gyro check [deg] (debug; -1 not run, -2 IMU not covering)

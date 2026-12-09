@@ -64,6 +64,20 @@ TEST(Nominal, RoomMeetsAccuracyTargets)
   EXPECT_EQ(out.metrics.chain_breaks, 0u);
 }
 
+// Room -> 70 m featureless corridor -> room (DECISIONS I66): at the corridor exit the solve snaps
+// the drift accumulated along the corridor axis onto the end wall. With cov.post_degenerate_scale
+// 0, seed 1 gives one factor with NEES 68.
+TEST(Nominal, CorridorExitHasNoFalseAccepts)
+{
+  const Scenario sc = makeScenario("demo", 1);
+  const Config cfg = syntheticConfig(sc, true);
+  const RunOutput out = runScenario(sc, cfg, RunOptions());
+  std::printf("demo           %s\n", out.metrics.summary().c_str());
+  EXPECT_EQ(out.metrics.false_accepts, 0);
+  EXPECT_GE(out.metrics.availability, 0.98);
+  EXPECT_EQ(out.metrics.chain_breaks, 0u);
+}
+
 TEST(Nominal, SpinningRoomMeetsAccuracyTargets)
 {
   const Scenario sc = makeScenario("room@spinning", 1);

@@ -121,7 +121,7 @@ std::vector<std::string> scenarioNames()
 {
   return {"room", "warehouse", "corridor", "open_field", "stairs", "crowd", "turn180",
     "imu_dropout", "clock_jump", "ptp_loss", "point_dropout", "lens_blocked", "leg_in_fov",
-    "revisit_station", "departing_train", "walking_train"};
+    "revisit_station", "departing_train", "walking_train", "demo"};
 }
 
 std::vector<std::string> faultSuiteNames()
@@ -259,6 +259,49 @@ Scenario makeScenario(const std::string & full_name, std::uint64_t seed)
     .moveTo(Vec3(3.0, 0.0, 0.5), 0.8).moveTo(Vec3(-1.0, 0.0, 0.5), 0.6)
     .moveTo(Vec3(-25.0, 0.0, 0.5), 1.0).turnTo(0.0, 1.2).moveTo(Vec3(-10.0, 0.0, 0.5), 1.0).still(1.0);
     sc.trajectory = t;
+  } else if (name == "demo") {
+    // README demo: a furnished room, a 70 m featureless corridor, a second room. In the middle of
+    // the corridor both ends are beyond the sensor range (30 m here), so motion along it is
+    // unobservable: health goes OK -> DEGRADED (Sigma stretches along x) -> OK.
+    Scene & s = sc.scene;
+    const double H = 3.0, hw = 1.25, x0 = -4.0, x1 = 66.0;
+    auto wall = [&](const Vec3 & c, const Vec3 & u, double hu, double hv) {
+        s.rects.push_back(Rect{c, u, Vec3::UnitZ(), hu, hv, 45.f});
+      };
+    auto room = [&](double xa, double xb, double door_x) {   // 5 m half width, door at door_x
+        const double cx = 0.5 * (xa + xb), hx = 0.5 * (xb - xa);
+        s.rects.push_back(Rect{Vec3(cx, 0, 0), Vec3::UnitX(), Vec3::UnitY(), hx, 5.0, 30.f});
+        s.rects.push_back(Rect{Vec3(cx, 0, H), Vec3::UnitX(), Vec3::UnitY(), hx, 5.0, 45.f});
+        wall(Vec3(cx, 5.0, H / 2), Vec3::UnitX(), hx, H / 2);
+        wall(Vec3(cx, -5.0, H / 2), Vec3::UnitX(), hx, H / 2);
+        const double far = door_x == xa ? xb : xa;
+        wall(Vec3(far, 0, H / 2), Vec3::UnitY(), 5.0, H / 2);
+        wall(Vec3(door_x, 0.5 * (5.0 + hw), H / 2), Vec3::UnitY(), 0.5 * (5.0 - hw), H / 2);
+        wall(Vec3(door_x, -0.5 * (5.0 + hw), H / 2), Vec3::UnitY(), 0.5 * (5.0 - hw), H / 2);
+        std::uniform_real_distribution<double> ux(xa + 1.0, xb - 1.0);
+        for (int i = 0; i < 6; ++i) {
+          s.addBox(Vec3(ux(rng), 3.8, 0.6), Vec3(0.7, 0.7, 1.2), 0.4 * i, 40.f + 10.f * (i % 3));
+          s.addBox(Vec3(ux(rng), -3.8, 0.5), Vec3(0.6, 0.9, 1.0), 0.3 * i, 55.f);
+        }
+        s.cylinders.push_back(Cylinder{cx, 2.2, 0.25, 0.0, H, 55.f});
+      };
+    room(x0 - 14.0, x0, x0);
+    room(x1, x1 + 14.0, x1);
+    // corridor: floor, ceiling, two plain walls
+    const double cx = 0.5 * (x0 + x1), hx = 0.5 * (x1 - x0);
+    s.rects.push_back(Rect{Vec3(cx, 0, 0), Vec3::UnitX(), Vec3::UnitY(), hx, hw, 35.f});
+    s.rects.push_back(Rect{Vec3(cx, 0, H), Vec3::UnitX(), Vec3::UnitY(), hx, hw, 45.f});
+    wall(Vec3(cx, hw, H / 2), Vec3::UnitX(), hx, H / 2);
+    wall(Vec3(cx, -hw, H / 2), Vec3::UnitX(), hx, H / 2);
+    sc.max_range = 30.0;
+    Trajectory t(Vec3(x0 - 11.0, -2.0, 0.5), 0.0);
+    t.still(3.0).moveTo(Vec3(x0 - 3.0, -2.0, 0.5), 1.0).turnTo(M_PI / 2, 1.2)
+    .moveTo(Vec3(x0 - 3.0, 0.0, 0.5), 1.0).turnTo(0.0, 1.2)
+    .moveTo(Vec3(x1 + 4.0, 0.0, 0.5), 1.5).turnTo(M_PI / 2, 1.2)
+    .moveTo(Vec3(x1 + 4.0, 2.0, 0.5), 1.0).turnTo(0.0, 1.2)
+    .moveTo(Vec3(x1 + 10.0, 2.0, 0.5), 1.0).still(1.5);
+    sc.trajectory = t;
+    sc.expect_degenerate = true;
   } else if (name == "departing_train" || name == "walking_train") {
     // Moving-object scenario (step 5, DECISIONS I57): a platform with a train of 12 m cars
     // (1.2 m gaps: structure along the track) on the +y side; few static features along x on

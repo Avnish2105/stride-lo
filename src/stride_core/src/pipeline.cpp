@@ -740,6 +740,34 @@ void Pipeline::handleTracking(
     }
     graph_inflated = cover_t > 0.0 || cover_r > 0.0;
   }
+  // Corridor exit (DECISIONS I66): a solve just after a degenerate stretch may move far from
+  // the seed along the formerly degenerate direction, against map content inserted at drifted
+  // poses. Cover that correction. Only ever inflates; LiDAR's own seed and solve (rule 1).
+  if (recent_deg_n_ > 0 && a.degeneracy.num_degenerate == 0 &&
+    cfg_.cov.post_degenerate_scale > 0.0 &&
+    t_ref - recent_deg_t_ <= fromSec(cfg_.cov.post_degenerate_time))
+  {
+    // Two references: the seed, and the motion frozen at the last degenerate scan. The second
+    // also covers the scans after the snap, whose twist seed already repeats the snapped step.
+    const Vec6 corr = logRT(seed.T_seed.inverse() * T);
+    Vec6 dev = Vec6::Zero();
+    if (has_prev_) {
+      dev = logRT(T_prev_.inverse() * T) - recent_deg_twist_ * toSec(t_ref - t_prev_);
+    }
+    for (int k = 0; k < recent_deg_n_; ++k) {
+      const Vec6 & u = recent_deg_dirs_[static_cast<std::size_t>(k)];
+      const double c = cfg_.cov.post_degenerate_scale *
+        std::max(std::abs(u.dot(corr)), std::abs(u.dot(dev)));
+      cov_lidar += c * c * u * u.transpose();
+      if (k == 0) {res_.post_degenerate_sigma = c;}
+    }
+  }
+  if (a.degeneracy.num_degenerate > 0) {
+    recent_deg_n_ = degenerateDirections(a.degeneracy, recent_deg_dirs_);
+    recent_deg_t_ = t_ref;
+    const double dt = has_prev_ ? toSec(t_ref - t_prev_) : 0.0;
+    recent_deg_twist_ = dt > 1e-3 ? Vec6(logRT(T_prev_.inverse() * T) / dt) : Vec6::Zero();
+  }
   if (old_used) {
     const double st = guard_failed ? cfg_.map.guard_fail_trans : cfg_.map.guard_scale * guard_t;
     const double sr = guard_failed ? cfg_.map.guard_fail_rot_deg * kDegToRad :

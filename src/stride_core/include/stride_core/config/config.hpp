@@ -274,6 +274,14 @@ struct Config
     /// Degenerate directions: also add leak^2 * their variance across the other directions, so a
     /// slightly misaligned degenerate axis does not push its large error into claimed-precise ones.
     double degenerate_leak = 0.0;
+    /// Leaving a degenerate stretch (corridor exit): the first scans that see the end wall snap
+    /// the drift accumulated along the formerly degenerate direction into one step, which may
+    /// be against map content inserted at drifted poses. For post_degenerate_time [s] after
+    /// the last degenerate scan, add (post_degenerate_scale * c)^2 along each of its degenerate
+    /// directions, c = the larger deviation along it of the solve from the seed and of the step
+    /// from the motion at the last degenerate scan. 0 = off.
+    double post_degenerate_time = 2.0;
+    double post_degenerate_scale = 1.0;
   } cov;
 
   struct Map

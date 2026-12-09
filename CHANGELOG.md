@@ -46,6 +46,13 @@ All notable changes to stride-lo are listed here. The format follows
 - Public documentation: `CONTRIBUTING.md`, `docs/benchmarks.md`, `docs/development.md`,
   this changelog, citation metadata, issue and pull-request templates.
 
+### Fixed
+- Corridor exit: the first factors after a degenerate stretch could be confidently wrong when the
+  solve snapped the accumulated drift onto the end wall (synthetic `demo` scene: NEES 68). Σ now
+  covers that correction along the formerly degenerate direction for 2 s
+  (`cov.post_degenerate_time`, `cov.post_degenerate_scale`; DECISIONS I66). GrandTour: 23 of 31
+  missions bit-identical, accuracy unchanged.
+
 ## Development history before the first release
 
 - Pipeline: deskew, coarse-to-fine GICP, degeneracy, NEES-calibrated covariance, health
