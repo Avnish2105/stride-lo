@@ -313,7 +313,10 @@ int main(int argc, char ** argv)
       std::fprintf(scan_log, "t_ref,verdict,total_ms,long_ms,long_status,long_overlap,long_inliers,"
         "long_chi2,raw_t,raw_r_deg,applied_t,applied_r_deg,conflict_ratio,dynamic_ratio,inserted,"
         "flushed,failed_submap,num_degenerate,map_voxels,old_share,guard_dev_m,"
-        "guard_dev_deg,flags,reg_ms,extra_ms,map_ms\n");
+        "guard_dev_deg,flags,reg_ms,extra_ms,map_ms,"
+        // raw_t .. failed_submap above are long-map (I53) fields: 0 unless long_map.enable.
+        // The columns below describe the main (local / persistent) map path.
+        "map_updated,voxel,gate,inlier_ratio,residual_rms,seed_dev_t,gyro_dev_deg,graph_dev_m,resolve\n");
     }
   }
   std::FILE * cloud_dump = a.cloud_dump.empty() ? nullptr : std::fopen(a.cloud_dump.c_str(), "wb");
@@ -328,7 +331,8 @@ int main(int argc, char ** argv)
       ++scans;
       scan_ms.push_back(r.timings.total);
       if (scan_log) {
-        std::fprintf(scan_log, "%.6f,%s,%.3f,%.3f,%s,%d,%d,%.4g,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%d,%d,%d,%d,%zu,%.4f,%.4f,%.3f,%u,%.2f,%.2f,%.2f\n",
+        std::fprintf(scan_log, "%.6f,%s,%.3f,%.3f,%s,%d,%d,%.4g,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%d,%d,%d,%d,%zu,%.4f,%.4f,%.3f,%u,%.2f,%.2f,%.2f,"
+          "%d,%.3f,%.3f,%.4f,%.4f,%.4f,%.3f,%.4f,%d\n",
           lo::toSec(r.t_ref), lo::toString(r.verdict), r.timings.total, r.timings.long_map,
           lo::toString(static_cast<lo::LongStatus>(r.long_status)), r.long_overlap, r.long_inliers,
           r.long_chi2, r.long_delta_raw.tail<3>().norm(), r.long_delta_raw.head<3>().norm() * lo::kRadToDeg,
@@ -336,7 +340,8 @@ int main(int argc, char ** argv)
           r.long_conflict_ratio, r.long_dynamic_ratio, r.long_inserted ? 1 : 0, r.long_flushed ? 1 : 0,
           r.long_failed_submap, r.num_degenerate, pipeline.localMap().size(), r.old_share,
           r.guard_dev_m, r.guard_dev_deg, r.flags, r.timings.registration, r.timings.extra_solves,
-          r.timings.map);
+          r.timings.map, r.map_updated ? 1 : 0, r.voxel_size, r.gate, r.inlier_ratio, r.residual_rms,
+          r.seed_dev_trans, r.gyro_dev_deg, r.graph_dev_m, r.resolve);
       }
       if (first_scan_t < 0) {first_scan_t = r.t_ref;}
       const double rel = lo::toSec(r.t_ref - first_scan_t);
