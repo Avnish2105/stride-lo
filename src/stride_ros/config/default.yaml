@@ -5,6 +5,8 @@
 stride_lo:
   ros__parameters:
     topics:
+      # lidar_type: livox | pointcloud2 (default: livox if built with livox_ros_driver2);
+      # other sensors: config/sensors/*.yaml (launch argument sensor:=<name>)
       lidar: /livox/lidar               # livox_ros_driver2/CustomMsg (xfer_format 1)
       imu: /livox/imu                   # Mid-360 internal IMU (DECISIONS C1)
       joints: /joint_states

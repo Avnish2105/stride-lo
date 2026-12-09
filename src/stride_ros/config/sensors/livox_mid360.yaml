@@ -1,0 +1,17 @@
+# Livox Mid-360 through livox_ros_driver2 (the default sensor: same values as default.yaml).
+#   ros2 launch stride_ros stride_lo.launch.py sensor:=livox_mid360 robot:=<your robot>
+# Driver: xfer_format 1 (CustomMsg). With xfer_format 0 (PointCloud2) set
+# topics.lidar_type: pointcloud2; the float64 `timestamp` field (ns) is detected automatically.
+stride_lo:
+  ros__parameters:
+    topics:
+      lidar_type: livox
+      lidar: /livox/lidar
+      imu: /livox/imu                   # internal IMU (BMI088), 200 Hz
+    frames:
+      lidar: livox_frame
+      imu: livox_frame
+    imu:
+      accel_scale: 9.80665              # the driver publishes acceleration in g
+    scan:
+      period: 0.1                       # publish_freq 10 Hz

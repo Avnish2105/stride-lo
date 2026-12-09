@@ -1,0 +1,33 @@
+# Ouster OS0/OS1/OS2 (32-128 beams) through ouster-ros (ROS 2 driver).
+#   ros2 launch stride_ros stride_lo.launch.py sensor:=ouster_os1 robot:=<your robot>
+# Driver: point_type original or native (both carry `t`, uint32 ns since the scan stamp) and a
+# timestamp_mode whose LiDAR and IMU stamps share one clock (TIME_FROM_PTP_1588 with PTP, or
+# TIME_FROM_ROS_TIME). The internal IMU is 100 Hz; STRIDE uses its gyro only.
+# 2048 x 128 = 262144 points per scan fit limits.max_raw_points below; at 1024 x 64 or less the
+# buffer is mostly unused (lower it on small computers).
+stride_lo:
+  ros__parameters:
+    topics:
+      lidar_type: pointcloud2
+      lidar: /ouster/points
+      imu: /ouster/imu
+    frames:
+      lidar: os_lidar
+      imu: os_imu
+    qos:
+      sensor_reliable: false            # ouster-ros publishes best effort by default
+    imu:
+      accel_scale: 1.0                  # m/s^2
+      min_rate: 90.0
+    scan:
+      period: 0.1                       # lidar_mode *x10; *x20 -> 0.05
+    range:
+      min: 0.5
+      max: 100.0
+    knn:
+      # Sparse rings: a point whose neighbours lie on one scan line has no usable normal and
+      # adds fake information along it (synthetic corridor: 6 false accepts without this).
+      # Drop such points (DECISIONS I64).
+      line_ratio: 0.3
+    limits:
+      max_raw_points: 262144

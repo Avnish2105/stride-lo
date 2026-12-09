@@ -115,6 +115,11 @@ struct Config
     /// On by default (gain 10, cap 0.1): DECISIONS I62.
     double adaptive_gain = 10.0;
     double adaptive_max = 0.1;
+    /// Scan-line neighbourhoods (DECISIONS I64): a point whose neighbours lie on one line
+    /// (middle eigenvalue l1 < line_ratio * largest l2) has no surface normal; with sparse
+    /// spinning-LiDAR rings such lines are sampling artifacts that move with the sensor. These
+    /// points are dropped from registration and the map. 0 = keep all.
+    double line_ratio = 0.0;
   } knn;
 
   struct Imu

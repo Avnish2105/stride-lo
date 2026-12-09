@@ -36,9 +36,11 @@ TEST(Params, RobotYamlAppliesThroughTheSchema)
 TEST(Params, ShippedConfigsValidateWithoutUnknownKeys)
 {
   const std::vector<std::string> ros_prefixes = {"topics.", "frames.", "qos.", "runtime.", "debug.",
-    "watchdog.", "blackbox.", "extrinsics.timeout", "self_filter.urdf_file",
+    "watchdog.", "blackbox.", "pointcloud2.", "extrinsics.timeout", "self_filter.urdf_file",
     "self_filter.robot_description_", "self_filter.require_kinematics"};
-  for (const char * name : {"default", "anymal_c", "stride_rig", "robot_template"}) {
+  for (const char * name : {"default", "anymal_c", "stride_rig", "robot_template",
+      "sensors/livox_mid360", "sensors/ouster_os1", "sensors/velodyne_vlp16", "sensors/hesai_xt32"})
+  {
     SCOPED_TRACE(name);
     std::map<std::string, std::string> v;
     std::string err;

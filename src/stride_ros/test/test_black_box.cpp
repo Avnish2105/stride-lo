@@ -30,8 +30,8 @@ TEST(BlackBox, DumpsTheLastWindowWithMetadataAndIsRateLimited)
     auto imu = std::make_shared<sensor_msgs::msg::Imu>();
     bb.addImu(imu, t);
     if (k % 20 == 0) {
-      auto scan = std::make_shared<livox_ros_driver2::msg::CustomMsg>();
-      scan->point_num = static_cast<uint32_t>(k);
+      auto scan = std::make_shared<sensor_msgs::msg::PointCloud2>();
+      scan->width = static_cast<uint32_t>(k);
       bb.addScan(scan, t);
     }
   }

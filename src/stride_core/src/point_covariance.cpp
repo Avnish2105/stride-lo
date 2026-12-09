@@ -15,6 +15,8 @@ PointCovariance::PointCovariance(const Config & cfg, const Cloud & cloud)
   eps_(cfg.knn.plane_eps),
   gain_(cfg.knn.adaptive_gain),
   eps_max_(std::max(cfg.knn.adaptive_max, cfg.knn.plane_eps)),
+  line_ratio_(cfg.knn.line_ratio),
+  drop_(cloud.capacity(), 0),
   threads_(cfg.threads.num_threads),
   tree_(cloud, small_gicp::deferred_build)
 {
@@ -25,7 +27,7 @@ PointCovariance::PointCovariance(const Config & cfg, const Cloud & cloud)
   tree_.nodes.reserve(cloud.capacity());
 }
 
-void PointCovariance::compute(Cloud & cloud)
+std::size_t PointCovariance::compute(Cloud & cloud)
 {
   tree_.rebuild(small_gicp::KdTreeBuilder());
   const std::int64_t n = static_cast<std::int64_t>(cloud.size());
@@ -35,7 +37,7 @@ void PointCovariance::compute(Cloud & cloud)
       cloud.covs[i].setIdentity();
       cloud.normals[i].setZero();
     }
-    return;
+    return 0;
   }
   parallelBlocks(n, threads_, [&](std::int64_t begin, std::int64_t end, int) {
       std::size_t idx[64];
@@ -55,6 +57,8 @@ void PointCovariance::compute(Cloud & cloud)
         Eigen::SelfAdjointEigenSolver<Mat3> es;
         es.computeDirect(C);
         const Mat3 U = es.eigenvectors();   // ascending eigenvalues: column 0 = normal
+        drop_[static_cast<std::size_t>(i)] =
+          (line_ratio_ > 0.0 && es.eigenvalues()(1) < line_ratio_ * es.eigenvalues()(2)) ? 1 : 0;
         double eps = eps_;
         if (gain_ > 0.0) {
           // shape-adaptive (I62): how plane-like is this neighbourhood? l0/l1 ~ 0 for a crisp
@@ -70,6 +74,22 @@ void PointCovariance::compute(Cloud & cloud)
         cloud.normals[i] = nrm;
       }
     });
+  if (line_ratio_ <= 0.0) {return 0;}
+  // remove line-neighbourhood points, keeping the order (serial: deterministic)
+  std::size_t out = 0;
+  for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i) {
+    if (drop_[i]) {continue;}
+    if (out != i) {
+      cloud.points[out] = cloud.points[i];
+      cloud.covs[out] = cloud.covs[i];
+      cloud.normals[out] = cloud.normals[i];
+      cloud.times[out] = cloud.times[i];
+    }
+    ++out;
+  }
+  const std::size_t removed = static_cast<std::size_t>(n) - out;
+  cloud.resize(out);
+  return removed;
 }
 
 }  // namespace stride

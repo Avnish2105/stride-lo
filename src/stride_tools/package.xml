@@ -13,7 +13,6 @@
   <depend>stride_ros</depend>
   <depend>stride_msgs</depend>
   <depend>stride_synth</depend>
-  <depend>livox_ros_driver2</depend>
   <depend>rclcpp</depend>
   <depend>rosbag2_cpp</depend>
   <depend>tf2</depend>

@@ -16,7 +16,11 @@ BlackBox::BlackBox(const Options & opt)
 : opt_(opt)
 {
   // capacities for the configured window at generous sensor rates
-  scans_.init(static_cast<std::size_t>(opt.duration * 20.0) + 8);
+  const std::size_t num_scans = static_cast<std::size_t>(opt.duration * 20.0) + 8;
+#ifdef STRIDE_HAVE_LIVOX
+  scans_.init(num_scans);
+#endif
+  clouds_.init(num_scans);
   imu_.init(static_cast<std::size_t>(opt.duration * 2000.0) + 64);
   joints_.init(static_cast<std::size_t>(opt.duration * 1100.0) + 64);
 }
@@ -26,15 +30,32 @@ BlackBox::~BlackBox()
   if (writer_.joinable()) {writer_.join();}
 }
 
+void BlackBox::dropOlderThan(int64_t t_min)
+{
+#ifdef STRIDE_HAVE_LIVOX
+  scans_.dropOlderThan(t_min);
+#endif
+  clouds_.dropOlderThan(t_min);
+  imu_.dropOlderThan(t_min);
+  joints_.dropOlderThan(t_min);
+}
+
+#ifdef STRIDE_HAVE_LIVOX
 void BlackBox::addScan(const livox_ros_driver2::msg::CustomMsg::ConstSharedPtr & m, int64_t t)
 {
   if (!opt_.enabled) {return;}
   std::lock_guard<std::mutex> lk(mtx_);
   scans_.push(t, m);
-  const int64_t t_min = t - static_cast<int64_t>(opt_.duration * 1e9);
-  scans_.dropOlderThan(t_min);
-  imu_.dropOlderThan(t_min);
-  joints_.dropOlderThan(t_min);
+  dropOlderThan(t - static_cast<int64_t>(opt_.duration * 1e9));
+}
+#endif
+
+void BlackBox::addScan(const sensor_msgs::msg::PointCloud2::ConstSharedPtr & m, int64_t t)
+{
+  if (!opt_.enabled) {return;}
+  std::lock_guard<std::mutex> lk(mtx_);
+  clouds_.push(t, m);
+  dropOlderThan(t - static_cast<int64_t>(opt_.duration * 1e9));
 }
 
 void BlackBox::addImu(const sensor_msgs::msg::Imu::ConstSharedPtr & m, int64_t t)
@@ -65,7 +86,10 @@ bool BlackBox::trigger(const std::string & reason, int64_t now_ns)
   }
   {
     std::lock_guard<std::mutex> lk(mtx_);
+#ifdef STRIDE_HAVE_LIVOX
     scans_.snapshot(snap_scans_);
+#endif
+    clouds_.snapshot(snap_clouds_);
     imu_.snapshot(snap_imu_);
     joints_.snapshot(snap_joints_);
   }
@@ -93,7 +117,10 @@ void BlackBox::write(const std::string & path, const std::string & reason)
       {"stride_reason", reason}};
     rosbag2_cpp::Writer writer;
     writer.open(so, rosbag2_cpp::ConverterOptions{"cdr", "cdr"});
+#ifdef STRIDE_HAVE_LIVOX
     for (const auto & [t, m] : snap_scans_) {writer.write(*m, opt_.topic_lidar, rclcpp::Time(t));}
+#endif
+    for (const auto & [t, m] : snap_clouds_) {writer.write(*m, opt_.topic_lidar, rclcpp::Time(t));}
     for (const auto & [t, m] : snap_imu_) {writer.write(*m, opt_.topic_imu, rclcpp::Time(t));}
     for (const auto & [t, m] : snap_joints_) {writer.write(*m, opt_.topic_joints, rclcpp::Time(t));}
     writer.close();
@@ -105,7 +132,10 @@ void BlackBox::write(const std::string & path, const std::string & reason)
   } catch (const std::exception & e) {
     RCLCPP_ERROR(rclcpp::get_logger("stride_lo.black_box"), "black box dump failed: %s", e.what());
   }
+#ifdef STRIDE_HAVE_LIVOX
   snap_scans_.clear();
+#endif
+  snap_clouds_.clear();
   snap_imu_.clear();
   snap_joints_.clear();
   writing_ = false;

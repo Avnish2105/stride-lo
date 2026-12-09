@@ -32,12 +32,34 @@ TEST_P(FaultSuite, NoFalseAccepts)
 
 INSTANTIATE_TEST_SUITE_P(Design, FaultSuite, ::testing::ValuesIn(faultSuiteNames()));
 
+// The same faults seen by a 32-beam spinning LiDAR (PointCloud2-class sensors).
+std::vector<std::string> spinningFaultSuite()
+{
+  std::vector<std::string> names = faultSuiteNames();
+  for (auto & n : names) {n += "@spinning";}
+  return names;
+}
+INSTANTIATE_TEST_SUITE_P(Spinning, FaultSuite, ::testing::ValuesIn(spinningFaultSuite()));
+
 TEST(Nominal, RoomMeetsAccuracyTargets)
 {
   const Scenario sc = makeScenario("room", 1);
   const Config cfg = syntheticConfig(sc, true);
   const RunOutput out = runScenario(sc, cfg, RunOptions());
   std::printf("room           %s\n", out.metrics.summary().c_str());
+  EXPECT_EQ(out.metrics.false_accepts, 0);
+  EXPECT_LT(out.metrics.rpe_trans_pct, 1.0);
+  EXPECT_LT(out.metrics.rpe_rot_deg_per_m, 0.1);
+  EXPECT_GE(out.metrics.availability, 0.98);
+  EXPECT_EQ(out.metrics.chain_breaks, 0u);
+}
+
+TEST(Nominal, SpinningRoomMeetsAccuracyTargets)
+{
+  const Scenario sc = makeScenario("room@spinning", 1);
+  const Config cfg = syntheticConfig(sc, true);
+  const RunOutput out = runScenario(sc, cfg, RunOptions());
+  std::printf("room@spinning  %s\n", out.metrics.summary().c_str());
   EXPECT_EQ(out.metrics.false_accepts, 0);
   EXPECT_LT(out.metrics.rpe_trans_pct, 1.0);
   EXPECT_LT(out.metrics.rpe_rot_deg_per_m, 0.1);

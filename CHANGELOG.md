@@ -18,6 +18,19 @@ All notable changes to stride-lo are listed here. The format follows
   unchanged.
 
 ### Added
+- `sensor_msgs/PointCloud2` input (`topics.lidar_type: pointcloud2`) for spinning LiDARs and
+  Livox in PointCloud2 mode. The per-point time field and its unit are detected
+  (`pointcloud2.time_field`, `pointcloud2.time_unit` override them). Unusable clouds are
+  dropped and reported in `/diagnostics`.
+- Sensor presets in `stride_ros/config/sensors/`: `livox_mid360`, `ouster_os1`,
+  `velodyne_vlp16`, `hesai_xt32`. Select one with the launch argument `sensor:=` or with
+  `lo_replay --sensor`.
+- `livox_ros_driver2` is now optional. Without it, `stride_ros` and `stride_tools` build for
+  PointCloud2 input only, and `stride_sim` is skipped.
+- `knn.line_ratio`: drops points whose neighbourhood lies along a single scan line, set to 0.3 in
+  the spinning-LiDAR presets. The core default is 0, so Mid-360 output is unchanged.
+- Synthetic 32-beam spinning LiDAR (`<scenario>@spinning`). The fault suite and the
+  allocation test also run on it. `stride_synth_bag --lidar-format pointcloud2` writes such bags.
 - Public documentation: `CONTRIBUTING.md`, `docs/benchmarks.md`, `docs/development.md`,
   this changelog, citation metadata, issue and pull-request templates.
 

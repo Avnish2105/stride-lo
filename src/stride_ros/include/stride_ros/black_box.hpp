@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The stride-lo authors
 // Black box (docs/DESIGN.md "Industrial hardening"): an in-RAM ring of the last `duration` s of
-// raw scans, IMU and joint states, dumped to MCAP on LOST or ERROR (rate-limited), with the
+// raw scans (Livox CustomMsg or PointCloud2), IMU and joint states, dumped to MCAP on LOST or ERROR (rate-limited), with the
 // config hash and git SHA in the bag metadata. Rings hold message pointers (no copies, no
 // allocation once full); writing happens on its own thread.
 #pragma once
@@ -14,10 +14,13 @@
 #include <thread>
 #include <vector>
 
+#ifdef STRIDE_HAVE_LIVOX
 #include <livox_ros_driver2/msg/custom_msg.hpp>
+#endif
 #include <rclcpp/time.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 
 namespace stride_ros {
 
@@ -40,7 +43,10 @@ public:
   explicit BlackBox(const Options & opt);
   ~BlackBox();
 
+#ifdef STRIDE_HAVE_LIVOX
   void addScan(const livox_ros_driver2::msg::CustomMsg::ConstSharedPtr & m, int64_t recv_ns);
+#endif
+  void addScan(const sensor_msgs::msg::PointCloud2::ConstSharedPtr & m, int64_t recv_ns);
   void addImu(const sensor_msgs::msg::Imu::ConstSharedPtr & m, int64_t recv_ns);
   void addJoints(const sensor_msgs::msg::JointState::ConstSharedPtr & m, int64_t recv_ns);
 
@@ -80,13 +86,18 @@ private:
   };
 
   void write(const std::string & path, const std::string & reason);
+  void dropOlderThan(int64_t t_min);   ///< all rings; caller holds mtx_
 
   Options opt_;
   mutable std::mutex mtx_;
+#ifdef STRIDE_HAVE_LIVOX
   Ring<livox_ros_driver2::msg::CustomMsg> scans_;
+  std::vector<std::pair<int64_t, std::shared_ptr<const livox_ros_driver2::msg::CustomMsg>>> snap_scans_;
+#endif
+  Ring<sensor_msgs::msg::PointCloud2> clouds_;
   Ring<sensor_msgs::msg::Imu> imu_;
   Ring<sensor_msgs::msg::JointState> joints_;
-  std::vector<std::pair<int64_t, std::shared_ptr<const livox_ros_driver2::msg::CustomMsg>>> snap_scans_;
+  std::vector<std::pair<int64_t, std::shared_ptr<const sensor_msgs::msg::PointCloud2>>> snap_clouds_;
   std::vector<std::pair<int64_t, std::shared_ptr<const sensor_msgs::msg::Imu>>> snap_imu_;
   std::vector<std::pair<int64_t, std::shared_ptr<const sensor_msgs::msg::JointState>>> snap_joints_;
   std::thread writer_;

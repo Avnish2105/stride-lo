@@ -22,7 +22,9 @@
 #include <vector>
 
 #include <diagnostic_updater/diagnostic_updater.hpp>
+#ifdef STRIDE_HAVE_LIVOX
 #include <livox_ros_driver2/msg/custom_msg.hpp>
+#endif
 #include <stride_msgs/msg/lo_factor.hpp>
 #include <stride_msgs/msg/node_request.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -59,6 +61,8 @@ public:
 private:
   struct RosParams
   {
+    std::string lidar_type;                     ///< livox | pointcloud2
+    PointCloud2Converter::Options pointcloud2;
     std::string topic_lidar, topic_imu, topic_joints, topic_graph_odom, topic_node_request,
       topic_ptp_offset;
     std::vector<std::string> topic_witnesses;   ///< feedback sources, index = witness source
@@ -82,6 +86,21 @@ private:
   };
 
   struct ImuItem {stride::ImuSample s; stride::TimeNs arrival;};
+  /// The depth-1 scan slot: one message of the configured input type.
+  struct PendingScan
+  {
+#ifdef STRIDE_HAVE_LIVOX
+    livox_ros_driver2::msg::CustomMsg::ConstSharedPtr livox;
+#endif
+    sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud;
+    bool empty() const
+    {
+#ifdef STRIDE_HAVE_LIVOX
+      if (livox) {return false;}
+#endif
+      return cloud == nullptr;
+    }
+  };
   struct PtpItem {stride::TimeNs t; double offset;};
 
   void declareRosParameters();
@@ -92,7 +111,7 @@ private:
   void destroyInterfaces();
 
   // I/O thread
-  void onScan(livox_ros_driver2::msg::CustomMsg::ConstSharedPtr msg);
+  void onScan(PendingScan scan);
   void onImu(sensor_msgs::msg::Imu::ConstSharedPtr msg);
   void onJoints(sensor_msgs::msg::JointState::ConstSharedPtr msg);
   void onGraphOdom(nav_msgs::msg::Odometry::ConstSharedPtr msg);
@@ -104,7 +123,9 @@ private:
   // worker thread
   void workerLoop();
   void drainQueues();
-  void processScan(const livox_ros_driver2::msg::CustomMsg & msg, stride::TimeNs arrival);
+  /// Message -> raw_buf_; false (logged, counted) if the message cannot be used.
+  bool convertScan(const PendingScan & msg, stride::RawScan & scan);
+  void processScan(const stride::RawScan & scan, stride::TimeNs arrival);
   void publishResult(const stride::ScanResult & r);
   void publishFactors(const stride::FactorList & factors);
   void applyRuntimeSettings();
@@ -128,13 +149,16 @@ private:
   std::unique_ptr<stride::SpscQueue<PtpItem>> ptp_q_;
   std::mutex scan_mtx_;
   std::condition_variable scan_cv_;
-  livox_ros_driver2::msg::CustomMsg::ConstSharedPtr pending_scan_;
+  PendingScan pending_scan_;
   stride::TimeNs pending_arrival_{0};
   std::atomic<std::uint64_t> scans_overwritten_{0};
 
   std::thread worker_;
   std::atomic<bool> running_{false};
   std::vector<stride::RawPoint> raw_buf_;
+  PointCloud2Converter cloud_converter_;
+  std::atomic<std::uint64_t> input_errors_{0};
+  std::atomic<bool> input_bad_{false};   ///< the last scan could not be converted
   std::vector<stride::Vec3> map_buf_;
   sensor_msgs::msg::PointCloud2 deskewed_msg_, map_msg_;
   stride::TimeNs last_map_pub_{0};
@@ -154,7 +178,7 @@ private:
   rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
   rclcpp_lifecycle::LifecyclePublisher<sensor_msgs::msg::PointCloud2>::SharedPtr deskewed_pub_;
   rclcpp_lifecycle::LifecyclePublisher<sensor_msgs::msg::PointCloud2>::SharedPtr map_pub_;
-  rclcpp::Subscription<livox_ros_driver2::msg::CustomMsg>::SharedPtr scan_sub_;
+  rclcpp::SubscriptionBase::SharedPtr scan_sub_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr graph_sub_;

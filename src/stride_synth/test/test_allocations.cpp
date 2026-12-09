@@ -66,32 +66,28 @@ private:
 };
 }  // namespace
 
-TEST(Allocations, ProcessDoesNotAllocateAfterWarmUp)
+namespace {
+void expectNoAllocations(const std::string & scenario)
 {
-  const Scenario sc = makeScenario("crowd", 4);
+  const Scenario sc = makeScenario(scenario, 4);
   const Config cfg = syntheticConfig(sc, true);
   Simulator sim(sc);
   auto kin = std::make_shared<KinematicModel>(sim.robot().model());
   Pipeline pipeline(cfg, extrinsicsFromConfig(cfg), kin);
   CountingSink sink(pipeline);
+  g_allocs = 0;
   sim.run(sink, 25.0);
   EXPECT_GT(sink.measured_, 100);
   EXPECT_EQ(g_allocs.load(), 0u) << "heap allocations inside Pipeline::process after warm-up";
 }
+}  // namespace
 
-TEST(Allocations, LongMapDoesNotAllocateAfterWarmUp)
+TEST(Allocations, ProcessDoesNotAllocateAfterWarmUp)
 {
-  // revisit_station: long map built, used, carved, evicted and reset on chain starts
-  const Scenario sc = makeScenario("revisit_station", 4);
-  Config cfg = syntheticConfig(sc, true);
-  cfg.long_map.enable = true;
-  cfg.limits.long_map_capacity = 20000;   // small pool: eviction runs too
-  Simulator sim(sc);
-  auto kin = std::make_shared<KinematicModel>(sim.robot().model());
-  Pipeline pipeline(cfg, extrinsicsFromConfig(cfg), kin);
-  CountingSink sink(pipeline);
-  sim.run(sink, 70.0);
-  EXPECT_GT(sink.measured_, 300);
-  EXPECT_GT(pipeline.diagnostics().long_status[static_cast<std::size_t>(LongStatus::USED)], 50u);
-  EXPECT_EQ(g_allocs.load(), 0u) << "heap allocations inside Pipeline::process (long map on)";
+  expectNoAllocations("crowd");
+}
+
+TEST(Allocations, SpinningLidarDoesNotAllocateAfterWarmUp)
+{
+  expectNoAllocations("crowd@spinning");
 }

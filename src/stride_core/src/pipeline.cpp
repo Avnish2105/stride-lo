@@ -232,8 +232,15 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
 
   // ---- S4: per-point covariances
   t0 = WallClock::now();
-  cov_.compute(cloud_);
+  res_.num_line_points = static_cast<int>(cov_.compute(cloud_));
   res_.timings.covariance = msSince(t0);
+  if (res_.num_line_points > 0) {
+    res_.num_registration = static_cast<int>(cloud_.size());
+    if (static_cast<int>(cloud_.size()) < cfg_.gicp.min_points) {
+      reject(RejectReason::TOO_FEW_REG_POINTS, false);
+      return finish();
+    }
+  }
 
   // ---- S6..S9 by state
   if (sm_.state() == HealthState::INIT) {

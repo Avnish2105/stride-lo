@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The stride-lo authors
 // stride_synth_run <scenario> [--seed N] [--overlap] [--verbose] [--tmax S] [--set name=value ...]
+//              [--range-noise M]   (override the scenario's 1-sigma range noise [m])
 //              [--soak-hours H]   (one pipeline, the closed-loop scenario repeated for H hours)
 // Runs one synthetic scenario through stride::Pipeline and prints the metrics. Scenarios:
 // room warehouse corridor open_field stairs crowd turn180 imu_dropout clock_jump ptp_loss
@@ -27,12 +28,14 @@ int main(int argc, char ** argv)
   stride::synth::RunOptions opt;
   std::vector<std::string> overrides;
   double soak_hours = 0.0;
+  double range_noise = -1.0;
   for (int i = 2; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) {seed = std::strtoull(argv[++i], nullptr, 10);}
     else if (!std::strcmp(argv[i], "--overlap")) {opt.use_requests = false;}
     else if (!std::strcmp(argv[i], "--verbose")) {opt.verbose = true;}
     else if (!std::strcmp(argv[i], "--tmax") && i + 1 < argc) {opt.t_max = std::atof(argv[++i]);}
     else if (!std::strcmp(argv[i], "--set") && i + 1 < argc) {overrides.push_back(argv[++i]);}
+    else if (!std::strcmp(argv[i], "--range-noise") && i + 1 < argc) {range_noise = std::atof(argv[++i]);}
     else if (!std::strcmp(argv[i], "--soak-hours") && i + 1 < argc) {soak_hours = std::atof(argv[++i]);}
     else {std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2;}
   }
@@ -40,7 +43,8 @@ int main(int argc, char ** argv)
   if (name == "suite") {names = stride::synth::faultSuiteNames();}
   int total_false = 0;
   for (const auto & n : names) {
-    const stride::synth::Scenario sc = stride::synth::makeScenario(n, seed);
+    stride::synth::Scenario sc = stride::synth::makeScenario(n, seed);
+    if (range_noise >= 0.0) {sc.range_noise = range_noise;}
     stride::Config cfg = stride::synth::syntheticConfig(sc, opt.use_requests);
     for (const auto & kv : overrides) {
       if (!stride::synth::applyOverride(cfg, kv)) {

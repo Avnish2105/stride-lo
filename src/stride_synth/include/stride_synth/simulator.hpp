@@ -58,7 +58,7 @@ struct Scenario
   Trajectory trajectory{Vec3(0, 0, 0.5), 0.0};
   SE3 T_base_lidar;                    ///< default: front-top, dome up, 20 deg pitched down
   SE3 T_lidar_imu;                     ///< Livox internal IMU offset
-  Mid360Pattern pattern;
+  ScanPattern pattern;
   double range_noise{0.02};
   double min_range{0.1};
   double max_range{70.0};
@@ -79,7 +79,9 @@ struct Scenario
 };
 
 /// Names: room, warehouse, corridor, open_field, stairs, crowd, turn180, imu_dropout,
-/// clock_jump, ptp_loss, point_dropout, lens_blocked, leg_in_fov.
+/// clock_jump, ptp_loss, point_dropout, lens_blocked, leg_in_fov, ... . Any name takes the
+/// suffix "@spinning": the same scene and route seen by a 32-beam spinning LiDAR mounted level
+/// on top of the base (ScanPattern::spinning32) instead of the Mid-360-like sensor.
 std::vector<std::string> scenarioNames();
 /// The 11 fault-injection scenarios of docs/DESIGN.md (suite order).
 std::vector<std::string> faultSuiteNames();

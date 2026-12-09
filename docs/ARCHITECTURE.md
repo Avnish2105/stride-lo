@@ -12,21 +12,22 @@ adds to its graph. It is a *sensor*, not an estimator: it never fuses IMU inform
 factor, and it would rather emit nothing than emit something tight and wrong.
 
 ```
-                 ┌──────────────────────── robot ─────────────────────────┐
- Livox Mid-360 ──┤ /livox/lidar (CustomMsg, 10 Hz)                        │
-   (+ its IMU) ──┤ /livox/imu   (200 Hz)  ── deskew + seed + reject only  │
- legged robot  ──┤ /joint_states          ── self-filter (legs in FOV)    │
-                 └───────────────┬────────────────────────────────────────┘
+                 ┌──────────────────────── robot ──────────────────────────┐
+ LiDAR ──────────┤ /livox/lidar (Livox CustomMsg) or any PointCloud2 with  │
+                 │   per-point time (Ouster, Velodyne, Hesai), 10 Hz       │
+ IMU (gyro) ─────┤ /livox/imu   (200 Hz)  ── deskew + seed + reject only   │
+ legged robot  ──┤ /joint_states          ── self-filter (legs in FOV)     │
+                 └───────────────┬─────────────────────────────────────────┘
                                  ▼
-                    ┌────────────────────────┐   ~/odometry, ~/pose, ~/path   (viz / debug)
-                    │  stride_lo (stride_ros)    │── ~/deskewed, ~/local_map
-                    │  lifecycle node        │── /diagnostics, black box MCAP on failure
-                    │  └─ stride::Pipeline       │
-                    │     (stride_core, no ROS)  │── ~/factor  (stride_msgs/LoFactor) ─────┐
-                    └───────────▲────────────┘                                     ▼
-                                │ NodeRequest(stamp)  "give me a factor ending here"   backend
-                                │ graph odometry      (optional translation seed)    (GTSAM,
-                                └──────────────────────────────────────────────────── iSAM2)
+                 ┌───────────────────────────┐   ~/odometry, ~/pose, ~/path   (viz / debug)
+                 │  stride_lo (stride_ros)   │── ~/deskewed, ~/local_map
+                 │  lifecycle node           │── /diagnostics, black box MCAP on failure
+                 │  └─ stride::Pipeline      │
+                 │     (stride_core, no ROS) │── ~/factor  (stride_msgs/LoFactor) ─────┐
+                 └─────────────▲─────────────┘                                         ▼
+                               │ NodeRequest(stamp)  "give me a factor ending here"   backend
+                               │ graph odometry      (optional translation seed)     (GTSAM,
+                               └───────────────────────────────────────────────────  iSAM2)
 ```
 
 A `LoFactor` is `T_ij` (base frame, i → j), a 6×6 covariance in `[rx ry rz tx ty tz]` order,
@@ -205,6 +206,7 @@ Build outputs: `build/ install/ log/` (Release), `build_<san>/ install_<san>/ lo
 |---|---|---|
 | a registration / integrity threshold | `config/config.hpp` (defaults) + `stride_ros/config/*.yaml` | `test.sh`, then `bag_suite.py` before/after |
 | covariance scaling (κ, floor, λ_min) | `integrity/`, [TUNING.md](TUNING.md) | NEES and false accepts with `bag_suite.py` |
+| a new LiDAR or message format | `stride_ros/src/conversions.cpp` (`PointCloud2Converter`), `stride_ros/config/sensors/` | `test_conversions`, `<scenario>@spinning` in `stride_synth` |
 | a new robot | `stride_ros/config/robot_template.yaml`, [INTEGRATION.md](INTEGRATION.md) | `live_check.sh` on its bags |
 | a backend consuming factors | `stride_gtsam/adapter.hpp`, `examples/minimal_backend`, `stride_lio_example` (IMU fusion) | `scripts/check_consumer.sh` |
 | a new fault case | `stride_synth/src/scene.cpp` / `simulator.cpp`, `faultSuiteNames()` | `test.sh --packages-select stride_synth` |

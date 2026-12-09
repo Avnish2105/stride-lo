@@ -1,0 +1,30 @@
+# Hesai XT32 / XT16 / Pandar through HesaiLidar_ROS_2.0.
+#   ros2 launch stride_ros stride_lo.launch.py sensor:=hesai_xt32 robot:=<your robot>
+# The point cloud carries `timestamp` (float64, absolute seconds) and `ring`. Use the driver's
+# PTP or GPS time so LiDAR and IMU stamps share one clock.
+stride_lo:
+  ros__parameters:
+    topics:
+      lidar_type: pointcloud2
+      lidar: /lidar_points
+      imu: /lidar_imu                   # models with an internal IMU; otherwise your IMU
+    frames:
+      lidar: hesai_lidar
+      imu: hesai_lidar
+    qos:
+      sensor_reliable: false
+    imu:
+      accel_scale: 1.0
+      min_rate: 90.0
+    scan:
+      period: 0.1
+    range:
+      min: 0.5
+      max: 100.0
+    knn:
+      # Sparse rings: a point whose neighbours lie on one scan line has no usable normal and
+      # adds fake information along it (synthetic corridor: 6 false accepts without this).
+      # Drop such points (DECISIONS I64).
+      line_ratio: 0.3
+    limits:
+      max_raw_points: 131072

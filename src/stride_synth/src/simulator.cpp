@@ -130,9 +130,15 @@ std::vector<std::string> faultSuiteNames()
     "crowd", "corridor", "open_field", "stairs", "turn180"};
 }
 
-Scenario makeScenario(const std::string & name, std::uint64_t seed)
+Scenario makeScenario(const std::string & full_name, std::uint64_t seed)
 {
-  Scenario sc = base(name, seed);
+  const std::size_t at = full_name.find('@');
+  const std::string name = full_name.substr(0, at);
+  const std::string variant = at == std::string::npos ? "" : full_name.substr(at + 1);
+  if (!variant.empty() && variant != "spinning") {
+    throw std::invalid_argument("unknown synthetic scenario variant '" + variant + "'");
+  }
+  Scenario sc = base(full_name, seed);
   std::mt19937_64 rng(seed * 7919 + 17);
 
   auto room = [&]() {
@@ -289,6 +295,10 @@ Scenario makeScenario(const std::string & name, std::uint64_t seed)
   } else {
     throw std::invalid_argument("unknown synthetic scenario '" + name + "'");
   }
+  if (variant == "spinning") {
+    sc.pattern = ScanPattern::spinning32();
+    sc.T_base_lidar = SE3(SO3(), Vec3(0.0, 0.0, 0.25));   // level, on top of the base
+  }
   sc.duration = sc.trajectory.duration();
   return sc;
 }
@@ -405,7 +415,7 @@ void Simulator::generateRequests()
 void Simulator::generateScan(std::size_t k, std::vector<RawPoint> & out, TimeNs & stamp,
   TimeNs & true_t0)
 {
-  const Mid360Pattern & pat = sc_.pattern;
+  const ScanPattern & pat = sc_.pattern;
   const double t0 = 0.05 + static_cast<double>(k) * static_cast<double>(pat.points_per_scan) / pat.rate;
   true_t0 = fromSec(t0);
   stamp = fromSec(t0 + lidarClockOffset(t0));
@@ -430,8 +440,8 @@ void Simulator::generateScan(std::size_t k, std::vector<RawPoint> & out, TimeNs 
     RawPoint & rp = out[static_cast<std::size_t>(i)];
     rp = RawPoint{};
     rp.offset_ns = static_cast<std::uint32_t>(std::llround(static_cast<double>(i) / pat.rate * 1e9));
-    rp.line = static_cast<std::uint8_t>(i % 4);
-    const Vec3 dir_s = pat.direction(t, i % 4);
+    rp.line = static_cast<std::uint8_t>(i % pat.lines);
+    const Vec3 dir_s = pat.direction(t, i % pat.lines);
     const double noise = n01(rng_);
     const double u = u01(rng_);
     const double ud = u01(rng_);
@@ -476,7 +486,7 @@ void Simulator::generateScan(std::size_t k, std::vector<RawPoint> & out, TimeNs 
 
 void Simulator::run(Sink & sink, double t_max)
 {
-  const Mid360Pattern & pat = sc_.pattern;
+  const ScanPattern & pat = sc_.pattern;
   const double scan_dur = static_cast<double>(pat.points_per_scan) / pat.rate;
   const double end = (t_max > 0.0) ? std::min(t_max, sc_.duration) : sc_.duration;
   const std::size_t num_scans = static_cast<std::size_t>(std::max(0.0, (end - 0.05) / scan_dur) - 1);

@@ -100,6 +100,8 @@ void visitParams(Config & c, Visitor & v)
   v.number("knn.adaptive_gain", c.knn.adaptive_gain, 0.0, 1e4,
     "Normal eigenvalue = clamp(gain * l0/l1, plane_eps, adaptive_max) per point (0 = fixed plane_eps)");
   v.number("knn.adaptive_max", c.knn.adaptive_max, 1e-6, 1.0, "Largest adaptive normal eigenvalue");
+  v.number("knn.line_ratio", c.knn.line_ratio, 0.0, 1.0,
+    "Drop points whose neighbourhood is a line: l1 < line_ratio * l2 (0 = keep all)");
   v.boolean("imu.enabled", c.imu.enabled, "Use the IMU (deskew, seed, gyro gate)");
   v.number("imu.min_rate", c.imu.min_rate, 1.0, 10000.0, "Min IMU rate [Hz]");
   v.number("imu.accel_scale", c.imu.accel_scale, 1e-6, 1000.0,

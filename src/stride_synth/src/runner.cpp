@@ -28,6 +28,8 @@ Config syntheticConfig(const Scenario & sc, bool use_requests)
   c.extrinsics.lidar_imu = vec7(b);
   // synthetic robot body: 0.7 x 0.4 x 0.25 around base
   c.self_filter.body_box = {-0.40, -0.22, -0.15, 0.42, 0.22, 0.20};
+  // sparse spinning rings: the same scan-line filter as the spinning sensor presets (I64)
+  if (sc.pattern.kind == ScanPattern::Kind::SPINNING) {c.knn.line_ratio = 0.3;}
   return c;
 }
 

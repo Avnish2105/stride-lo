@@ -50,6 +50,14 @@ TEST(Determinism, SameInputGivesBitIdenticalOutput)
   EXPECT_EQ(a, b);
 }
 
+// Spinning LiDAR with the scan-line filter (knn.line_ratio, I64): removal is serial and ordered.
+TEST(Determinism, SpinningWithLineFilterIsBitIdentical)
+{
+  const std::uint64_t a = runHash("crowd@spinning", 2);
+  const std::uint64_t b = runHash("crowd@spinning", 2);
+  EXPECT_EQ(a, b);
+}
+
 // Long map (I53) is opt-in: with long_map.enable = false no other long_map value matters.
 TEST(Determinism, LongMapOffIsIdenticalWhateverItsParameters)
 {

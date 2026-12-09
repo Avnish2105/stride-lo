@@ -3,7 +3,8 @@
 """STRIDE LiDAR odometry: lifecycle node (respawned on crash) + lifecycle supervisor.
 
   ros2 launch stride_ros stride_lo.launch.py robot:=anymal_c use_sim_time:=true
-  args: robot (anymal_c | stride_rig | default), config (extra params file), use_sim_time,
+  args: robot (anymal_c | stride_rig | default), sensor (config/sensors/<name>.yaml: livox_mid360,
+        ouster_os1, velodyne_vlp16, hesai_xt32; '' = the Mid-360 defaults), config (extra params file), use_sim_time,
         requests (true: emit.mode request on /stride_lo/node_request), supervisor, log_level,
         rviz (default true: RViz with rviz/stride_lo.rviz + lo_viz; rviz:=false on a headless robot),
         gt_topic (nav_msgs/Odometry ground truth for lo_viz, e.g. /sim/raw/odom; '' = none),
@@ -22,6 +23,7 @@ from launch_ros.actions import Node
 def _setup(context):
     share = get_package_share_directory('stride_ros')
     robot = LaunchConfiguration('robot').perform(context)
+    sensor = LaunchConfiguration('sensor').perform(context)
     extra = LaunchConfiguration('config').perform(context)
     use_sim_time = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
     requests = LaunchConfiguration('requests').perform(context).lower() == 'true'
@@ -35,6 +37,12 @@ def _setup(context):
     respawn = LaunchConfiguration('respawn').perform(context).lower() == 'true'
 
     params = [os.path.join(share, 'config', 'default.yaml')]
+    if sensor:
+        sensor_file = os.path.join(share, 'config', 'sensors', f'{sensor}.yaml')
+        if not os.path.exists(sensor_file):
+            presets = sorted(f[:-5] for f in os.listdir(os.path.join(share, 'config', 'sensors')))
+            raise RuntimeError(f'no sensor preset "{sensor}" (have: {", ".join(presets)})')
+        params.append(sensor_file)
     robot_file = os.path.join(share, 'config', f'{robot}.yaml')
     if robot != 'default':
         if not os.path.exists(robot_file):
@@ -73,6 +81,7 @@ def _setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('robot', default_value='anymal_c'),
+        DeclareLaunchArgument('sensor', default_value=''),
         DeclareLaunchArgument('config', default_value=''),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('requests', default_value='false'),

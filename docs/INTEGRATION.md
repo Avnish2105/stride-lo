@@ -28,7 +28,7 @@ If you have no backend yet, `lo_graph_demo` (section 5) is a minimal iSAM2 graph
 
 | Topic (param) | Type | Required | Notes |
 |---|---|---|---|
-| `topics.lidar` | `livox_ros_driver2/CustomMsg` | yes | Livox Mid-360, `xfer_format: 1` (per-point time offsets). Other LiDARs are not supported. |
+| `topics.lidar` | `livox_ros_driver2/CustomMsg` or `sensor_msgs/PointCloud2` (`topics.lidar_type`: `livox` / `pointcloud2`) | yes | Points need a per-point time. Sensor presets and the PointCloud2 rules are in section 2.1. |
 | `topics.imu` | `sensor_msgs/Imu` | yes (degrades without it) | Gyro for deskew and seed. The Mid-360's internal IMU is fine; set `imu.accel_scale` 9.80665 (the driver reports g). |
 | `topics.joints` | `sensor_msgs/JointState` | no | Leg self-filter by forward kinematics (needs a URDF) and standstill detection. |
 | `topics.graph_odom` | `nav_msgs/Odometry` | no | Your backend's odometry, used **only** to seed translation. It is sanity-gated, and ignored for 2 s once it fails. |
@@ -38,6 +38,34 @@ If you have no backend yet, `lo_graph_demo` (section 5) is a minimal iSAM2 graph
 | TF | `/tf_static` | if `extrinsics.source: tf` | `base → lidar` and `lidar → imu`. Alternatively set `extrinsics.source: params` with `extrinsics.base_lidar` / `extrinsics.lidar_imu` as `[x y z qx qy qz qw]`. |
 
 All decisions use message stamps. LiDAR and IMU must share a clock (PTP, or the Livox internal IMU).
+
+### 2.1 Sensors
+
+Start from a preset in [`src/stride_ros/config/sensors/`](../src/stride_ros/config/sensors/). Pass it with
+`sensor:=<name>` (`stride_lo.launch.py`) or `--sensor <name>` (`lo_replay`). It loads after
+`default.yaml` and before your robot file.
+
+| Preset | Input | Driver | Status |
+|---|---|---|---|
+| `livox_mid360` | CustomMsg (`xfer_format: 1`) | livox_ros_driver2 | Validated on recorded data: GrandTour, RTK-SLAM ([benchmarks](benchmarks.md)). |
+| `ouster_os1` | PointCloud2, `t` uint32 ns | ouster-ros | Driver field layout unit-tested; synthetic spinning-LiDAR fault suite. Not yet run on a recorded Ouster dataset. |
+| `velodyne_vlp16` | PointCloud2, `time` float32 s | velodyne_pointcloud | Same as above. No internal IMU: point `topics.imu` at your own. |
+| `hesai_xt32` | PointCloud2, `timestamp` float64 absolute s | HesaiLidar_ROS_2.0 | Same as above. |
+
+The non-Livox presets hold the drivers' usual default topics, frames and QoS. Check them against your driver's launch file.
+Reports from real sensors are welcome (an issue with a short bag).
+
+How PointCloud2 is read (`stride_ros::PointCloud2Converter`):
+- **Fields.** It needs float32 `x y z` and a time field: the first of `t`, `time`, `timestamp`, `offset_time` and `time_offset`, or the one named in `pointcloud2.time_field`. It reads `ring` or `line`, and `tag` (Livox noise bits) when present.
+- **Time unit.** Integer fields are taken as nanoseconds. Float fields are taken as seconds, or as nanoseconds when their magnitude exceeds 1e12 (Livox's float64 `timestamp`). Set `pointcloud2.time_unit` (seconds per unit) if your driver differs. A wrong unit makes point times fall outside `scan.max_point_offset`, so the scan is rejected (`POINT_TIME_RANGE`) rather than deskewed wrongly.
+- **Absolute or relative.** Point times close to the header stamp are absolute; otherwise they are relative to the stamp. The scan starts at the earlier of the stamp and the first point, so drivers that stamp the end of the scan (negative relative times) also work.
+- **Sparse rings.** The spinning presets set `knn.line_ratio: 0.3`. It drops points whose neighbourhood lies along a single scan line, because such points have no usable surface normal. Without it the synthetic 32-beam corridor produced confidently wrong factors (DECISIONS I64). Keep it when you write your own config for a spinning LiDAR.
+- **Intensity** is not used: `range.drop_zero_reflectivity` has no effect on PointCloud2 input.
+- **Large scans.** If a scan has more points than `limits.max_raw_points`, every k-th point is kept, and the node warns. An organized cloud is stored ring by ring, so truncating it would drop whole rings.
+- **Bad input.** A cloud without a usable time field, with a broken layout or with the other byte order is dropped. `/diagnostics` then reports ERROR "LiDAR input unusable" and counts `input_errors`.
+
+Builds without `livox_ros_driver2` (`export STRIDE_WITH_LIVOX=0` for rosdep, or a workspace where
+the driver is absent) take PointCloud2 only. CMake finds the driver automatically when it is installed.
 
 ## 3. Outputs
 
@@ -126,7 +154,7 @@ stride-lo is a set of ROS 2 Jazzy ament packages. Consumers need `stride_msgs`, 
 - build stride-lo and source its `install/setup.bash` as an **underlay** before building your workspace (this is what `scripts/check_consumer.sh` checks), or
 - add the stride-lo repo to your workspace `src/` (for example as a git submodule) and build everything together.
 
-Dependencies come from the `stride-lo:dev` image (`docker/Dockerfile`): GTSAM 4.3.0, Sophus 1.22, `livox_ros_driver2`, small_gicp (vendored and patched by `scripts/build.sh`; build with it, not with plain `colcon build`).
+Dependencies come from the `stride-lo:dev` image (`docker/Dockerfile`): GTSAM 4.3.0, Sophus 1.22, `livox_ros_driver2` (optional, for CustomMsg input), small_gicp (vendored and patched by `scripts/build.sh`; build with it, not with plain `colcon build`).
 
 If your backend links a different GTSAM build, build `stride_gtsam` against *that* GTSAM. Mixing two GTSAM ABIs in one process is undefined.
 

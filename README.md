@@ -6,7 +6,7 @@
 
 **Integrity-checked LiDAR odometry factors for your own state estimator.**
 
-STRIDE turns a LiDAR (Livox Mid-360 today) into a stream of relative-pose measurements for
+STRIDE turns a LiDAR into a stream of relative-pose measurements for
 the estimator you already run, whether a factor graph or a filter. Each measurement carries a
 calibrated 6×6 covariance, a health value and the directions the scene cannot observe. It
 contains no IMU information, so your backend can fuse its own IMU, legs, wheels or cameras
@@ -15,6 +15,11 @@ it drops the factor or widens Σ in the doubtful directions. It never emits a ti
 measurement.
 
 ROS 2 Jazzy · C++17 · CPU-only (2 threads) · x86 and arm64 (Jetson Orin) · Apache-2.0
+
+**Sensors:** Livox Mid-360 (CustomMsg; validated on real data) and any LiDAR that publishes
+`sensor_msgs/PointCloud2` with per-point time. That includes Ouster, Velodyne, Hesai, and Livox in
+PointCloud2 mode, each with a preset in
+[`config/sensors/`](src/stride_ros/config/sensors/). See [INTEGRATION §2.1](docs/INTEGRATION.md#21-sensors).
 
 ## What you get
 

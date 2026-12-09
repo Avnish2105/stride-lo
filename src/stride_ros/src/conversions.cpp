@@ -2,7 +2,10 @@
 // Copyright 2026 The stride-lo authors
 #include "stride_ros/conversions.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 #include <sensor_msgs/point_cloud2_iterator.hpp>
 
@@ -34,6 +37,7 @@ geometry_msgs::msg::Pose toPose(const stride::SE3 & T)
   return p;
 }
 
+#ifdef STRIDE_HAVE_LIVOX
 stride::RawScan toRawScan(const livox_ros_driver2::msg::CustomMsg & msg, std::vector<stride::RawPoint> & buf)
 {
   const std::size_t n = std::min(msg.points.size(), buf.capacity());
@@ -56,6 +60,7 @@ stride::RawScan toRawScan(const livox_ros_driver2::msg::CustomMsg & msg, std::ve
   s.size = n;
   return s;
 }
+#endif
 
 stride::ImuSample toImuSample(const sensor_msgs::msg::Imu & msg)
 {
@@ -208,6 +213,7 @@ void toPointCloud2(const std::vector<stride::Vec3> & pts, std::size_t n,
   }
 }
 
+#ifdef STRIDE_HAVE_LIVOX
 void toCustomMsg(const stride::RawScan & scan, const std::string & frame_id,
   livox_ros_driver2::msg::CustomMsg & m)
 {
@@ -227,6 +233,232 @@ void toCustomMsg(const stride::RawScan & scan, const std::string & frame_id,
     p.reflectivity = r.reflectivity;
     p.tag = r.tag;
     p.line = r.line;
+  }
+}
+
+#endif
+
+// ------------------------------------------------------------------------------- PointCloud2
+
+namespace {
+
+using sensor_msgs::msg::PointField;
+
+bool isInteger(std::uint8_t type)
+{
+  return type >= PointField::INT8 && type <= PointField::UINT32;
+}
+
+/// Integer field value (caller checked isInteger).
+std::int64_t readInt(const std::uint8_t * p, std::uint8_t type)
+{
+  switch (type) {
+    case PointField::INT8: {std::int8_t v; std::memcpy(&v, p, 1); return v;}
+    case PointField::UINT8: return *p;
+    case PointField::INT16: {std::int16_t v; std::memcpy(&v, p, 2); return v;}
+    case PointField::UINT16: {std::uint16_t v; std::memcpy(&v, p, 2); return v;}
+    case PointField::INT32: {std::int32_t v; std::memcpy(&v, p, 4); return v;}
+    default: {std::uint32_t v; std::memcpy(&v, p, 4); return v;}
+  }
+}
+
+double readReal(const std::uint8_t * p, std::uint8_t type)
+{
+  if (type == PointField::FLOAT64) {double v; std::memcpy(&v, p, 8); return v;}
+  if (type == PointField::FLOAT32) {float v; std::memcpy(&v, p, 4); return v;}
+  return static_cast<double>(readInt(p, type));
+}
+
+int typeSize(std::uint8_t type)
+{
+  switch (type) {
+    case PointField::INT8: case PointField::UINT8: return 1;
+    case PointField::INT16: case PointField::UINT16: return 2;
+    case PointField::INT32: case PointField::UINT32: case PointField::FLOAT32: return 4;
+    case PointField::FLOAT64: return 8;
+    default: return 0;
+  }
+}
+
+bool hostBigEndian()
+{
+  const std::uint16_t one = 1;
+  std::uint8_t b;
+  std::memcpy(&b, &one, 1);
+  return b == 0;
+}
+
+}  // namespace
+
+const char * PointCloud2Converter::toString(Status s)
+{
+  switch (s) {
+    case Status::OK: return "ok";
+    case Status::NO_XYZ: return "no float32 x/y/z fields";
+    case Status::NO_TIME_FIELD: return "no per-point time field (t, time, timestamp, offset_time)";
+    case Status::BAD_LAYOUT: return "inconsistent point_step/row_step/data size";
+    case Status::WRONG_ENDIANNESS: return "byte order differs from this machine";
+  }
+  return "?";
+}
+
+bool PointCloud2Converter::layout(const sensor_msgs::msg::PointCloud2 & msg, Status & status)
+{
+  if (layout_ok_ && msg.fields == cached_fields_) {return true;}
+  if (!layout_ok_ && !cached_fields_.empty() && msg.fields == cached_fields_) {
+    status = layout_status_;
+    return false;
+  }
+  cached_fields_ = msg.fields;
+  x_ = y_ = z_ = time_ = ring_ = tag_ = Field{};
+  time_name_.clear();
+  const auto find = [&msg](const std::string & name) {
+      for (const auto & f : msg.fields) {
+        if (f.name == name && f.count >= 1 && typeSize(f.datatype) > 0) {
+          return Field{static_cast<int>(f.offset), f.datatype};
+        }
+      }
+      return Field{};
+    };
+  x_ = find("x");
+  y_ = find("y");
+  z_ = find("z");
+  const bool xyz = x_.type == PointField::FLOAT32 && y_.type == PointField::FLOAT32 &&
+    z_.type == PointField::FLOAT32;
+  if (opt_.time_field == "auto" || opt_.time_field.empty()) {
+    for (const char * name : {"t", "time", "timestamp", "offset_time", "time_offset"}) {
+      time_ = find(name);
+      if (time_.offset >= 0) {
+        time_name_ = name;
+        break;
+      }
+    }
+  } else {
+    time_ = find(opt_.time_field);
+    if (time_.offset >= 0) {time_name_ = opt_.time_field;}
+  }
+  ring_ = find("ring");
+  if (ring_.offset < 0) {ring_ = find("line");}
+  if (ring_.offset >= 0 && !isInteger(ring_.type)) {ring_ = Field{};}
+  tag_ = find("tag");
+  if (tag_.offset >= 0 && tag_.type != PointField::UINT8) {tag_ = Field{};}
+  layout_status_ = !xyz ? Status::NO_XYZ : (time_.offset < 0 ? Status::NO_TIME_FIELD : Status::OK);
+  layout_ok_ = layout_status_ == Status::OK;
+  status = layout_status_;
+  return layout_ok_;
+}
+
+PointCloud2Converter::Status PointCloud2Converter::convert(
+  const sensor_msgs::msg::PointCloud2 & msg, std::vector<stride::RawPoint> & buf,
+  stride::RawScan & out)
+{
+  out = stride::RawScan{};
+  buf.clear();
+  if (static_cast<bool>(msg.is_bigendian) != hostBigEndian()) {return Status::WRONG_ENDIANNESS;}
+  Status st = Status::OK;
+  if (!layout(msg, st)) {return st;}
+  const std::size_t width = msg.width, height = msg.height, step = msg.point_step;
+  const std::size_t n = width * height;
+  const int max_end = std::max({x_.offset + 4, y_.offset + 4, z_.offset + 4,
+    time_.offset + typeSize(time_.type),
+    ring_.offset >= 0 ? ring_.offset + typeSize(ring_.type) : 0, tag_.offset >= 0 ? tag_.offset + 1 : 0});
+  if (step < static_cast<std::size_t>(max_end) || msg.row_step < width * step ||
+    msg.data.size() < height * msg.row_step)
+  {
+    return Status::BAD_LAYOUT;
+  }
+  const stride::TimeNs stamp = toNs(msg.header.stamp);
+  out.t0 = stamp;
+  out.points = buf.data();
+  if (n == 0 || buf.capacity() == 0) {return Status::OK;}
+
+  const std::uint8_t * data = msg.data.data();
+  const auto at = [&](std::size_t i) {
+      return data + (i / width) * msg.row_step + (i % width) * step;
+    };
+  const bool integer = isInteger(time_.type);
+
+  // pass 1: earliest point time (all points: no-return points still carry a valid time)
+  std::int64_t imin = std::numeric_limits<std::int64_t>::max();
+  double rmin = std::numeric_limits<double>::infinity();
+  double rmax_abs = 0.0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::uint8_t * p = at(i) + time_.offset;
+    if (integer) {
+      imin = std::min(imin, readInt(p, time_.type));
+    } else {
+      const double v = readReal(p, time_.type);
+      if (!std::isfinite(v)) {continue;}
+      rmin = std::min(rmin, v);
+      rmax_abs = std::max(rmax_abs, std::abs(v));
+    }
+  }
+  if (!integer && !std::isfinite(rmin)) {return Status::NO_TIME_FIELD;}
+
+  // unit [ns per unit] and the earliest point time in ns (absolute, or relative to the stamp)
+  double ns_per_unit = opt_.time_unit > 0.0 ? opt_.time_unit * 1e9 :
+    (integer || rmax_abs > 1e12) ? 1.0 : 1e9;
+  const double vmin_ns = integer ? static_cast<double>(imin) * ns_per_unit : rmin * ns_per_unit;
+  const double stamp_d = static_cast<double>(stamp);
+  const bool absolute = std::abs(vmin_ns - stamp_d) < std::abs(vmin_ns);
+  const stride::TimeNs first = absolute ? static_cast<stride::TimeNs>(std::llround(vmin_ns)) :
+    stamp + static_cast<stride::TimeNs>(std::llround(vmin_ns));
+  out.t0 = std::min(stamp, first);
+  const double lead = static_cast<double>(first - out.t0);   // >= 0
+
+  // pass 2: copy (every k-th point if the scan exceeds the buffer)
+  decimation_ = (n + buf.capacity() - 1) / buf.capacity();
+  const std::size_t m = (n + decimation_ - 1) / decimation_;
+  buf.resize(m);
+  constexpr double kMaxOffset = static_cast<double>(std::numeric_limits<std::uint32_t>::max());
+  for (std::size_t k = 0; k < m; ++k) {
+    const std::uint8_t * p = at(k * decimation_);
+    stride::RawPoint & r = buf[k];
+    std::memcpy(&r.x, p + x_.offset, 4);
+    std::memcpy(&r.y, p + y_.offset, 4);
+    std::memcpy(&r.z, p + z_.offset, 4);
+    double off;
+    if (integer) {
+      off = static_cast<double>(readInt(p + time_.offset, time_.type) - imin) * ns_per_unit;
+    } else {
+      const double v = readReal(p + time_.offset, time_.type);
+      off = std::isfinite(v) ? (v - rmin) * ns_per_unit : kMaxOffset;   // no time: rejected later
+    }
+    r.offset_ns = static_cast<std::uint32_t>(std::clamp(std::round(off + lead), 0.0, kMaxOffset));
+    r.reflectivity = 255;
+    r.tag = tag_.offset >= 0 ? p[tag_.offset] : 0;
+    r.line = ring_.offset >= 0 ?
+      static_cast<std::uint8_t>(std::clamp<std::int64_t>(readInt(p + ring_.offset, ring_.type), 0, 255)) : 0;
+  }
+  out.points = buf.data();
+  out.size = m;
+  return Status::OK;
+}
+
+void toPointCloud2(const stride::RawScan & scan, const std::string & frame_id,
+  sensor_msgs::msg::PointCloud2 & msg)
+{
+  msg.header.stamp = toStamp(scan.t0);
+  msg.header.frame_id = frame_id;
+  sensor_msgs::PointCloud2Modifier mod(msg);
+  mod.setPointCloud2Fields(6, "x", 1, PointField::FLOAT32, "y", 1, PointField::FLOAT32,
+    "z", 1, PointField::FLOAT32, "intensity", 1, PointField::FLOAT32,
+    "t", 1, PointField::UINT32, "ring", 1, PointField::UINT16);
+  mod.resize(scan.size);
+  msg.height = 1;
+  msg.width = static_cast<std::uint32_t>(scan.size);
+  msg.is_dense = false;
+  sensor_msgs::PointCloud2Iterator<float> x(msg, "x"), y(msg, "y"), z(msg, "z"), in(msg, "intensity");
+  sensor_msgs::PointCloud2Iterator<std::uint32_t> t(msg, "t");
+  sensor_msgs::PointCloud2Iterator<std::uint16_t> ring(msg, "ring");
+  for (std::size_t i = 0; i < scan.size; ++i, ++x, ++y, ++z, ++in, ++t, ++ring) {
+    const stride::RawPoint & r = scan.points[i];
+    *x = r.x;
+    *y = r.y;
+    *z = r.z;
+    *in = static_cast<float>(r.reflectivity);
+    *t = r.offset_ns;
+    *ring = r.line;
   }
 }
 

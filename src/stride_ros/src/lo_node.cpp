@@ -72,7 +72,16 @@ void LoNode::declareRosParameters()
       pd.description = desc;
       declare_parameter(name, value, pd);
     };
-  d("topics.lidar", std::string("/livox/lidar"), "livox_ros_driver2/CustomMsg input");
+#ifdef STRIDE_HAVE_LIVOX
+  d("topics.lidar_type", std::string("livox"), "Input message: livox (livox_ros_driver2/CustomMsg) | pointcloud2");
+#else
+  d("topics.lidar_type", std::string("pointcloud2"), "Input message: pointcloud2 (built without livox_ros_driver2)");
+#endif
+  d("topics.lidar", std::string("/livox/lidar"), "LiDAR scans (type: topics.lidar_type)");
+  d("pointcloud2.time_field", std::string("auto"),
+    "Per-point time field of PointCloud2 input; auto = first of t, time, timestamp, offset_time, time_offset");
+  d("pointcloud2.time_unit", 0.0,
+    "Seconds per unit of the time field; 0 = auto (integer fields ns, float fields s, or ns if > 1e12)");
   d("topics.imu", std::string("/livox/imu"), "sensor_msgs/Imu for deskew + seed (gyro)");
   d("topics.joints", std::string("/joint_states"), "sensor_msgs/JointState (self-filter, standstill)");
   d("topics.graph_odom", std::string(""), "nav_msgs/Odometry from the graph (translation seed); empty = off");
@@ -82,7 +91,7 @@ void LoNode::declareRosParameters()
     "count must equal witness.count (DECISIONS I55)");
   d("topics.ptp_offset", std::string(""), "std_msgs/Float64 PTP offset [s] from a PTP monitor; empty = off");
   d("frames.base", std::string("base"), "Robot base frame (factor frame)");
-  d("frames.lidar", std::string("livox_frame"), "LiDAR frame (CustomMsg points)");
+  d("frames.lidar", std::string("livox_frame"), "LiDAR frame (frame of the scan points)");
   d("frames.imu", std::string("livox_frame"), "Frame of the IMU messages");
   d("frames.odom", std::string("stride_odom"), "LO's own odom frame (debug outputs only)");
   d("qos.sensor_reliable", true, "Reliable sensor subscriptions (Livox/Xsens drivers publish reliable)");
@@ -109,6 +118,22 @@ void LoNode::declareRosParameters()
 
 bool LoNode::readRosParameters(std::string & error)
 {
+  rp_.lidar_type = get_parameter("topics.lidar_type").as_string();
+  rp_.pointcloud2.time_field = get_parameter("pointcloud2.time_field").as_string();
+  rp_.pointcloud2.time_unit = get_parameter("pointcloud2.time_unit").as_double();
+#ifdef STRIDE_HAVE_LIVOX
+  if (rp_.lidar_type != "livox" && rp_.lidar_type != "pointcloud2") {
+    error = "topics.lidar_type must be 'livox' or 'pointcloud2', got '" + rp_.lidar_type + "'";
+    return false;
+  }
+#else
+  if (rp_.lidar_type != "pointcloud2") {
+    error = "topics.lidar_type '" + rp_.lidar_type + "': this build has no livox_ros_driver2, "
+      "only 'pointcloud2' is available";
+    return false;
+  }
+#endif
+  if (rp_.pointcloud2.time_unit < 0.0) {error = "pointcloud2.time_unit must be >= 0"; return false;}
   rp_.topic_lidar = get_parameter("topics.lidar").as_string();
   rp_.topic_imu = get_parameter("topics.imu").as_string();
   rp_.topic_joints = get_parameter("topics.joints").as_string();
@@ -344,8 +369,27 @@ void LoNode::createInterfaces()
   odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("~/odometry", rclcpp::QoS(10));
   deskewed_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/deskewed", rclcpp::QoS(2));
   map_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/local_map", rclcpp::QoS(1).transient_local());
-  scan_sub_ = create_subscription<livox_ros_driver2::msg::CustomMsg>(rp_.topic_lidar, sensor_qos(5),
-    [this](livox_ros_driver2::msg::CustomMsg::ConstSharedPtr m) {onScan(m);});
+  cloud_converter_ = PointCloud2Converter(rp_.pointcloud2);
+#ifdef STRIDE_HAVE_LIVOX
+  if (rp_.lidar_type == "livox") {
+    scan_sub_ = create_subscription<livox_ros_driver2::msg::CustomMsg>(rp_.topic_lidar, sensor_qos(5),
+      [this](livox_ros_driver2::msg::CustomMsg::ConstSharedPtr m) {
+        if (black_box_) {black_box_->addScan(m, this->now().nanoseconds());}
+        PendingScan p;
+        p.livox = std::move(m);
+        onScan(std::move(p));
+      });
+  }
+#endif
+  if (rp_.lidar_type == "pointcloud2") {
+    scan_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(rp_.topic_lidar, sensor_qos(5),
+      [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr m) {
+        if (black_box_) {black_box_->addScan(m, this->now().nanoseconds());}
+        PendingScan p;
+        p.cloud = std::move(m);
+        onScan(std::move(p));
+      });
+  }
   if (!rp_.topic_imu.empty() && cfg_.imu.enabled) {
     imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(rp_.topic_imu, sensor_qos(500),
       [this](sensor_msgs::msg::Imu::ConstSharedPtr m) {onImu(m);});
@@ -375,7 +419,7 @@ void LoNode::createInterfaces()
   }
   watchdog_timer_ = create_wall_timer(100ms, [this] {watchdog();});
   diag_ = std::make_unique<diagnostic_updater::Updater>(this, 1.0);
-  diag_->setHardwareID("livox_mid360");
+  diag_->setHardwareID(rp_.lidar_type + ":" + rp_.topic_lidar);
   diag_->add("stride_lo", this, &LoNode::diagnose);
 }
 
@@ -403,15 +447,14 @@ void LoNode::destroyInterfaces()
 
 // -------------------------------------------------------------------------------- I/O thread
 
-void LoNode::onScan(livox_ros_driver2::msg::CustomMsg::ConstSharedPtr msg)
+void LoNode::onScan(PendingScan msg)
 {
   const int64_t now = this->now().nanoseconds();
   last_scan_ns_ = now;
-  if (black_box_) {black_box_->addScan(msg, now);}
   {
     std::lock_guard<std::mutex> lk(scan_mtx_);
-    if (pending_scan_) {++scans_overwritten_;}   // newest wins, never a backlog
-    pending_scan_ = msg;
+    if (!pending_scan_.empty()) {++scans_overwritten_;}   // newest wins, never a backlog
+    pending_scan_ = std::move(msg);
     pending_arrival_ = now;
   }
   scan_cv_.notify_one();
@@ -491,6 +534,8 @@ void LoNode::diagnose(diagnostic_updater::DiagnosticStatusWrapper & stat)
     d.state == stride::HealthState::LOST;
   if (lidar_stopped_) {
     stat.summary(DiagnosticStatus::ERROR, "LiDAR stopped: no factors");
+  } else if (input_bad_) {
+    stat.summary(DiagnosticStatus::ERROR, "LiDAR input unusable (see log): no factors");
   } else if (clock_bad) {
     stat.summary(DiagnosticStatus::ERROR, "clock unstable: no factors");
   } else if (d.state == stride::HealthState::LOST || d.state == stride::HealthState::RECOVERING) {
@@ -509,6 +554,7 @@ void LoNode::diagnose(diagnostic_updater::DiagnosticStatusWrapper & stat)
   stat.add("config_hash", config_hash_);
   stat.add("git_sha", STRIDE_GIT_SHA);
   stat.add("scans", d.scans);
+  stat.add("input_errors", input_errors_.load());
   stat.add("accepted", d.accepted);
   stat.add("degraded", d.degraded);
   stat.add("rejected", d.rejected);
@@ -599,25 +645,29 @@ void LoNode::workerLoop()
   applyRuntimeSettings();
   std::unique_lock<std::mutex> lk(scan_mtx_);
   while (running_) {
-    scan_cv_.wait_for(lk, 20ms, [this] {return pending_scan_ != nullptr || !running_;});
+    scan_cv_.wait_for(lk, 20ms, [this] {return !pending_scan_.empty() || !running_;});
     if (!running_) {break;}
-    if (!pending_scan_) {
+    if (pending_scan_.empty()) {
       lk.unlock();
       drainQueues();
       lk.lock();
       continue;
     }
-    auto msg = pending_scan_;
+    const PendingScan msg = std::move(pending_scan_);
     const stride::TimeNs arrival = pending_arrival_;
-    pending_scan_.reset();
+    pending_scan_ = PendingScan{};
     lk.unlock();
 
+    stride::RawScan scan;
+    if (!convertScan(msg, scan)) {
+      lk.lock();
+      continue;
+    }
     // wait (briefly) until the IMU covers the scan; a newer scan or the timeout ends the wait
     drainQueues();
     uint32_t max_off = 0;
-    for (const auto & p : msg->points) {max_off = std::max(max_off, p.offset_time);}
-    const stride::TimeNs t0 = msg->timebase ? static_cast<stride::TimeNs>(msg->timebase) : toNs(msg->header.stamp);
-    const stride::TimeNs t_end = t0 + static_cast<stride::TimeNs>(max_off);
+    for (std::size_t i = 0; i < scan.size; ++i) {max_off = std::max(max_off, scan.points[i].offset_ns);}
+    const stride::TimeNs t_end = scan.t0 + static_cast<stride::TimeNs>(max_off);
     const int64_t deadline = steadyNs() + static_cast<int64_t>(rp_.coverage_timeout * 1e9);
     while (running_ && pipeline_->coverage(t_end) == stride::Pipeline::Coverage::WAIT &&
       steadyNs() < deadline)
@@ -625,16 +675,40 @@ void LoNode::workerLoop()
       std::this_thread::sleep_for(1ms);
       drainQueues();
       std::lock_guard<std::mutex> g(scan_mtx_);
-      if (pending_scan_) {break;}
+      if (!pending_scan_.empty()) {break;}
     }
-    processScan(*msg, arrival);
+    processScan(scan, arrival);
     lk.lock();
   }
 }
 
-void LoNode::processScan(const livox_ros_driver2::msg::CustomMsg & msg, stride::TimeNs arrival)
+bool LoNode::convertScan(const PendingScan & msg, stride::RawScan & scan)
 {
-  const stride::RawScan scan = toRawScan(msg, raw_buf_);
+#ifdef STRIDE_HAVE_LIVOX
+  if (msg.livox) {
+    scan = toRawScan(*msg.livox, raw_buf_);
+    return true;
+  }
+#endif
+  if (!msg.cloud) {return false;}
+  const auto st = cloud_converter_.convert(*msg.cloud, raw_buf_, scan);
+  input_bad_ = st != PointCloud2Converter::Status::OK;
+  if (st != PointCloud2Converter::Status::OK) {
+    ++input_errors_;
+    RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000, "PointCloud2 scan dropped: %s",
+      PointCloud2Converter::toString(st));
+    return false;
+  }
+  if (cloud_converter_.decimation() > 1) {
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 30000,
+      "PointCloud2 scans have more points than limits.max_raw_points: keeping every %zu-th",
+      cloud_converter_.decimation());
+  }
+  return true;
+}
+
+void LoNode::processScan(const stride::RawScan & scan, stride::TimeNs arrival)
+{
   const stride::ScanResult & r = pipeline_->process(scan, arrival);
   publishResult(r);
   if (++scan_counter_ % 10 == 0) {pipeline_->updatePercentiles();}

@@ -31,7 +31,9 @@
 #include <sys/resource.h>
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
+#ifdef STRIDE_HAVE_LIVOX
 #include <livox_ros_driver2/msg/custom_msg.hpp>
+#endif
 #include <stride_msgs/msg/lo_factor.hpp>
 #include <stride_msgs/msg/node_request.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -42,6 +44,7 @@
 #include <rosbag2_storage/storage_filter.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <tf2/buffer_core.h>
 #include <tf2_msgs/msg/tf_message.hpp>
 
@@ -54,7 +57,7 @@ namespace {
 
 struct Args
 {
-  std::string bag, out = "replay_out", robot = "anymal_c";
+  std::string bag, out = "replay_out", robot = "anymal_c", sensor;
   std::vector<std::string> configs, sets;
   std::string requests_from, requests_imu;
   double request_rate = 10.0;
@@ -73,7 +76,7 @@ struct Args
 void usage()
 {
   std::fprintf(stderr,
-    "lo_replay --bag DIR [--robot anymal_c|default|stride_rig] [--out DIR] [--config FILE]...\n"
+    "lo_replay --bag DIR [--robot anymal_c|default|stride_rig] [--sensor PRESET] [--out DIR] [--config FILE]...\n"
     "          [--set name=value]... [--requests-from TOPIC | --requests-imu TOPIC [--request-rate HZ]]\n"
     "          [--request-latency S] [--start S] [--duration S] [--arrival bag|stamp] [--gt TOPIC]\n"
     "          [--verbose] [--scan-log FILE] [--cloud-dump FILE [--dump-window S0:S1]]\n"
@@ -116,6 +119,7 @@ int main(int argc, char ** argv)
     if (s == "--bag") {a.bag = next();}
     else if (s == "--out") {a.out = next();}
     else if (s == "--robot") {a.robot = next();}
+    else if (s == "--sensor") {a.sensor = next();}
     else if (s == "--config") {a.configs.push_back(next());}
     else if (s == "--set") {a.sets.push_back(next());}
     else if (s == "--requests-from") {a.requests_from = next();}
@@ -141,11 +145,12 @@ int main(int argc, char ** argv)
   }
   if (a.bag.empty()) {usage(); return 2;}
 
-  // ---- configuration: stride_ros default.yaml + robot yaml + extra files + --set
+  // ---- configuration: stride_ros default.yaml + sensor preset + robot yaml + extra files + --set
   std::map<std::string, std::string> values;
   std::string err;
   const std::string share = ament_index_cpp::get_package_share_directory("stride_ros");
   std::vector<std::string> files = {share + "/config/default.yaml"};
+  if (!a.sensor.empty()) {files.push_back(share + "/config/sensors/" + a.sensor + ".yaml");}
   if (a.robot != "default") {files.push_back(share + "/config/" + a.robot + ".yaml");}
   files.insert(files.end(), a.configs.begin(), a.configs.end());
   for (const auto & f : files) {
@@ -176,6 +181,9 @@ int main(int argc, char ** argv)
   const std::string frame_lidar = get("frames.lidar", "livox_frame");
   const std::string frame_imu = get("frames.imu", "livox_frame");
   const std::string urdf_file = get("self_filter.urdf_file", "");
+  stride_ros::PointCloud2Converter::Options pc2_opt;
+  pc2_opt.time_field = get("pointcloud2.time_field", "auto");
+  pc2_opt.time_unit = std::stod(get("pointcloud2.time_unit", "0"));
 
   // ---- pass 1: /tf_static -> extrinsics
   stride::Extrinsics ext = stride::extrinsicsFromConfig(cfg);
@@ -281,10 +289,34 @@ int main(int argc, char ** argv)
     if (!a.requests_imu.empty() && a.requests_imu != topic_imu) {filter.topics.push_back(a.requests_imu);}
     reader.set_filter(filter);
   }
-  std::optional<livox_ros_driver2::msg::CustomMsg> pending;
-  stride::TimeNs pending_arrival = 0, pending_end = 0;
-  std::vector<stride::RawPoint> raw;
-  raw.reserve(static_cast<std::size_t>(cfg.limits.max_raw_points));
+  // The LiDAR topic's type in the bag decides the conversion: PointCloud2, or Livox CustomMsg
+  // (livox_ros_driver2 or livox_ros_driver: same CDR layout).
+  bool lidar_pc2 = false;
+  for (const auto & tm : reader.get_all_topics_and_types()) {
+    if (tm.name == topic_lidar) {lidar_pc2 = tm.type == "sensor_msgs/msg/PointCloud2";}
+  }
+#ifndef STRIDE_HAVE_LIVOX
+  if (!lidar_pc2) {
+    std::fprintf(stderr, "%s is not sensor_msgs/msg/PointCloud2 and this build has no "
+      "livox_ros_driver2\n", topic_lidar.c_str());
+    return 2;
+  }
+#endif
+  stride_ros::PointCloud2Converter pc2_conv(pc2_opt);
+  std::uint64_t input_errors = 0;
+  // A converted scan: `pending` is processed next, `queued` follows it (--arrival stamp),
+  // `incoming` takes the newest message. Swapped, never reallocated.
+  struct HeldScan
+  {
+    std::vector<stride::RawPoint> pts;
+    stride::RawScan scan;
+    stride::TimeNs end{0}, arrival{0};
+    bool full{false};
+  };
+  HeldScan pending, queued, incoming;
+  for (HeldScan * h : {&pending, &queued, &incoming}) {
+    h->pts.reserve(static_cast<std::size_t>(cfg.limits.max_raw_points));
+  }
   std::uint64_t out_hash = 1469598103934665603ULL;
   std::uint64_t factors = 0, scans = 0, requests_fed = 0;
   stride::TimeNs t_first = -1, next_request = -1;
@@ -327,9 +359,8 @@ int main(int argc, char ** argv)
   std::vector<double> scan_ms;
   scan_ms.reserve(1 << 16);
   auto process_pending = [&]() {
-      if (!pending) {return;}
-      const stride::RawScan scan = stride_ros::toRawScan(*pending, raw);
-      const stride::ScanResult & r = pipeline.process(scan, pending_arrival);
+      if (!pending.full) {return;}
+      const stride::ScanResult & r = pipeline.process(pending.scan, pending.arrival);
       ++scans;
       scan_ms.push_back(r.timings.total);
       if (scan_log) {
@@ -380,17 +411,13 @@ int main(int argc, char ** argv)
           r.gate, r.eigenvalues[0], r.factors.size, r.timings.total, r.flags, r.seed_dev_trans,
           r.seed_dev_rot_deg, r.max_step_trans, r.max_step_rot_deg, r.gyro_dev_deg, r.gyro_dt, r.imu_head_ms, r.scan_end_ms, r.graph_dev_m, r.witness_dev_m, r.witness_dev_deg);
       }
-      pending.reset();
+      pending.full = false;
     };
 
-  struct Held {livox_ros_driver2::msg::CustomMsg msg; stride::TimeNs end; stride::TimeNs arrival;};
-  std::optional<Held> queued;   // --arrival stamp: the scan after `pending`
   auto promote = [&]() {
-      if (pending || !queued) {return;}
-      pending = std::move(queued->msg);
-      pending_end = queued->end;
-      pending_arrival = queued->arrival;
-      queued.reset();
+      if (pending.full || !queued.full) {return;}
+      std::swap(pending, queued);
+      queued.full = false;
     };
 
   auto inject_until = [&](stride::TimeNs now) {
@@ -419,29 +446,47 @@ int main(int argc, char ** argv)
       continue;
     }
     if (topic == topic_lidar) {
-      auto msg = deserialize<livox_ros_driver2::msg::CustomMsg>(bm);
-      const stride::TimeNs t0 = msg.timebase ? static_cast<stride::TimeNs>(msg.timebase) : stride_ros::toNs(msg.header.stamp);
+      bool ok = true;
+      if (lidar_pc2) {
+        const auto msg = deserialize<sensor_msgs::msg::PointCloud2>(bm);
+        const auto st = pc2_conv.convert(msg, incoming.pts, incoming.scan);
+        if (st != stride_ros::PointCloud2Converter::Status::OK) {
+          if (input_errors++ == 0) {
+            std::fprintf(stderr, "PointCloud2 scan dropped: %s\n", stride_ros::PointCloud2Converter::toString(st));
+          }
+          ok = false;
+        }
+      } else {
+#ifdef STRIDE_HAVE_LIVOX
+        incoming.scan = stride_ros::toRawScan(deserialize<livox_ros_driver2::msg::CustomMsg>(bm), incoming.pts);
+#endif
+      }
+      if (!ok) {continue;}
+      const stride::TimeNs t0 = incoming.scan.t0;
       if (t_first < 0) {t_first = t0;}
       if (stride::toSec(t0 - t_first) < a.start) {continue;}
       if (a.duration > 0 && stride::toSec(t0 - t_first) > a.start + a.duration) {break;}
       std::uint32_t max_off = 0;
-      for (const auto & p : msg.points) {max_off = std::max(max_off, p.offset_time);}
-      const stride::TimeNs end = t0 + static_cast<stride::TimeNs>(max_off);
-      const stride::TimeNs arr = (a.arrival == "stamp") ? end : recv;
-      if (a.arrival == "stamp" && pending) {
+      for (std::size_t i = 0; i < incoming.scan.size; ++i) {
+        max_off = std::max(max_off, incoming.scan.points[i].offset_ns);
+      }
+      incoming.end = t0 + static_cast<stride::TimeNs>(max_off);
+      incoming.arrival = (a.arrival == "stamp") ? incoming.end : recv;
+      incoming.full = true;
+      if (a.arrival == "stamp" && pending.full) {
         // Bags logged at the scan START stamp (e.g. rosbags-converted ROS 1 bags) hold the next
         // scan before the IMU that covers this one: wait for the IMU, at most one scan (I42).
-        if (queued) {
+        if (queued.full) {
           process_pending();
           promote();
         }
-        queued = Held{std::move(msg), end, arr};
+        std::swap(queued, incoming);
+        incoming.full = false;
         continue;
       }
       process_pending();   // a newer scan arrived: the previous one goes now (IMU gap if any)
-      pending_end = end;
-      pending_arrival = arr;
-      pending = std::move(msg);
+      std::swap(pending, incoming);
+      incoming.full = false;
       continue;
     }
     if (topic == topic_imu || topic == a.requests_imu) {
@@ -492,7 +537,7 @@ int main(int argc, char ** argv)
       ++requests_fed;
     }
     // the pending scan goes as soon as the IMU covers it
-    while (pending && pipeline.coverage(pending_end) == stride::Pipeline::Coverage::READY) {
+    while (pending.full && pipeline.coverage(pending.end) == stride::Pipeline::Coverage::READY) {
       process_pending();
       promote();
     }
@@ -525,6 +570,7 @@ int main(int argc, char ** argv)
      << "  \"bag\": \"" << a.bag << "\",\n"
      << "  \"config_hash\": \"" << hash << "\",\n"
      << "  \"output_hash\": \"" << outhash << "\",\n"
+     << "  \"input_errors\": " << input_errors << ",\n"
      << "  \"scans\": " << d.scans << ", \"accepted\": " << d.accepted << ", \"degraded\": " << d.degraded
      << ", \"rejected\": " << d.rejected << ", \"skipped\": " << d.skipped << ",\n"
      << "  \"factors\": " << factors << ", \"requests_fed\": " << requests_fed
