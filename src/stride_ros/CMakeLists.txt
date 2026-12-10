@@ -37,13 +37,14 @@ find_package(urdf REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
-# git SHA for the black box / diagnostics
-execute_process(COMMAND git rev-parse --short=12 HEAD
-  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  OUTPUT_VARIABLE STRIDE_GIT_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-if(NOT STRIDE_GIT_SHA)
-  set(STRIDE_GIT_SHA "unknown")
-endif()
+# git SHA for the black box / diagnostics: regenerated on every build (not only at
+# configure time, which colcon rarely reruns), rewritten only when it changes.
+set(STRIDE_GIT_SHA_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+add_custom_target(stride_git_sha ALL
+  COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+    -DOUT=${STRIDE_GIT_SHA_DIR}/stride_git_sha.h -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/git_sha.cmake
+  BYPRODUCTS ${STRIDE_GIT_SHA_DIR}/stride_git_sha.h
+  COMMENT "" VERBATIM)
 
 # Conversions, parameters, URDF and black box: shared with stride_tools.
 add_library(stride_ros_common SHARED
@@ -65,7 +66,8 @@ if(livox_ros_driver2_FOUND)
 endif()
 
 add_library(lo_node SHARED src/lo_node.cpp)
-target_compile_definitions(lo_node PRIVATE STRIDE_GIT_SHA="${STRIDE_GIT_SHA}")
+add_dependencies(lo_node stride_git_sha)
+target_include_directories(lo_node PRIVATE ${STRIDE_GIT_SHA_DIR})
 target_link_libraries(lo_node PUBLIC stride_ros_common
   rclcpp_lifecycle::rclcpp_lifecycle rclcpp_components::component
   diagnostic_updater::diagnostic_updater ${std_msgs_TARGETS} tf2_ros::tf2_ros)
@@ -110,6 +112,13 @@ if(BUILD_TESTING)
   stride_target_flags(test_params)
   target_compile_definitions(test_params PRIVATE
     LO_ROS_CONFIG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config")
+  # Every ROS-layer parameter is documented in docs/parameters.md.
+  set(STRIDE_PARAMS_DOC ${CMAKE_CURRENT_SOURCE_DIR}/../../docs/parameters.md)
+  if(EXISTS ${STRIDE_PARAMS_DOC})
+    add_test(NAME ros_params_documented COMMAND ${CMAKE_COMMAND}
+      -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/lo_node.cpp -DDOC=${STRIDE_PARAMS_DOC}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_ros_params_doc.cmake)
+  endif()
 endif()
 
 ament_export_targets(export_lo_ros HAS_LIBRARY_TARGET)

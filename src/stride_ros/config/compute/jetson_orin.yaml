@@ -1,0 +1,15 @@
+# Compute preset for small CPUs (Jetson AGX Orin and similar):
+#   ros2 launch stride_ros stride_lo.launch.py compute:=jetson_orin robot:=<your robot>
+#   lo_replay ... --compute jetson_orin
+# Turns the 1 km persistent map off (the 30 s map of map.ttl instead) and sizes the map pools
+# for it. Measured on GrandTour KAEB-1, SBB-1, ARC-2 (x86 laptop, 2 threads; docs/limitations.md):
+#   peak RSS 597 -> 256 MB; ATE 5-9 % higher (KAEB-1 0.181 -> 0.191 m, SBB-1 0.336 -> 0.366 m);
+#   false accepts, LOSTs and NEES unchanged; per-scan time within the run-to-run spread.
+# It saves memory, not measurable time. Not yet run on an Orin.
+stride_lo:
+  ros__parameters:
+    map:
+      persistent: false
+    limits:
+      map_fine_capacity: 600000
+      map_coarse_capacity: 80000

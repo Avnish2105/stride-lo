@@ -50,10 +50,11 @@ Run these inside the dev container, or from the host prefixed with `scripts/dc r
   availability and timing, before and after, on the same bags, plus the fault suite result.
   No numbers, no claimed improvement.
 - **New behaviour goes behind a parameter.** Add it with a default, a range and units in
-  `stride_core/config/schema.hpp`. When it is off, output must stay bit-identical.
+  `stride_core/config/schema.hpp`, then run `scripts/gen_parameters_doc.sh`. When it is off, output must stay bit-identical.
 - **Record new design choices** in [docs/DECISIONS.md](docs/DECISIONS.md) as a new row, and cite
   its id in the code.
-- **`scripts/test.sh` passes in full.** CI runs the same.
+- **`scripts/test.sh` passes in full.** The pull-request CI runs the quick tests; the full suite,
+  sanitizers and arm64 run nightly, so run the full suite locally before you open the PR.
 
 ## Reporting a bug
 

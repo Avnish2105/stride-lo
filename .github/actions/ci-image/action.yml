@@ -1,0 +1,38 @@
+# Builds (or restores from the GitHub Actions cache) the CI image stride-lo:ci and restores the
+# ccache of earlier runs, so a warm workspace build takes minutes, not the full compile.
+name: ci-image
+description: CI image and compiler cache
+inputs:
+  ros-distro:
+    description: ROS 2 distribution of the image
+    default: jazzy
+runs:
+  using: composite
+  steps:
+    - id: ids
+      shell: bash
+      run: |
+        echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
+        echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
+        echo "arch=$(uname -m)" >> "$GITHUB_OUTPUT"
+        mkdir -p "$STRIDE_BAGS_DIR"
+    - uses: docker/setup-buildx-action@v3
+    - uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: docker/Dockerfile
+        target: ci
+        tags: stride-lo:ci
+        load: true
+        cache-from: type=gha,scope=stride-ci-${{ inputs.ros-distro }}-${{ steps.ids.outputs.arch }}
+        cache-to: type=gha,mode=max,scope=stride-ci-${{ inputs.ros-distro }}-${{ steps.ids.outputs.arch }}
+        build-args: |
+          ROS_DISTRO=${{ inputs.ros-distro }}
+          BUILD_JOBS=2
+          USER_UID=${{ steps.ids.outputs.uid }}
+          USER_GID=${{ steps.ids.outputs.gid }}
+    - uses: actions/cache@v4
+      with:
+        path: .ccache
+        key: ccache-${{ inputs.ros-distro }}-${{ steps.ids.outputs.arch }}-${{ github.sha }}
+        restore-keys: ccache-${{ inputs.ros-distro }}-${{ steps.ids.outputs.arch }}-

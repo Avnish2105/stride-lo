@@ -68,6 +68,11 @@ install(FILES
   DESTINATION ${LO_CORE_CMAKE_DIR})
 install(FILES package.xml DESTINATION share/stride_core)
 
+# Parameter reference generator (docs/parameters.md); not installed.
+add_executable(stride_params_doc tools/params_doc.cpp)
+target_link_libraries(stride_params_doc PRIVATE stride_core)
+stride_target_flags(stride_params_doc)
+
 if(BUILD_TESTING)
   enable_testing()
   find_package(GTest REQUIRED)
@@ -81,4 +86,11 @@ if(BUILD_TESTING)
     stride_target_flags(${test_name})
     gtest_discover_tests(${test_name} DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 600)
   endforeach()
+  # docs/parameters.md must match the schema (regenerate: scripts/gen_parameters_doc.sh).
+  set(STRIDE_PARAMS_DOC ${CMAKE_CURRENT_SOURCE_DIR}/../../docs/parameters.md)
+  if(EXISTS ${STRIDE_PARAMS_DOC})
+    add_test(NAME params_doc_up_to_date COMMAND ${CMAKE_COMMAND}
+      -DEXE=$<TARGET_FILE:stride_params_doc> -DDOC=${STRIDE_PARAMS_DOC}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_params_doc.cmake)
+  endif()
 endif()

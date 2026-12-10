@@ -86,6 +86,8 @@ ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz o
 | `scripts/build.sh` | colcon Release build (Ninja + ccache, `colcon_defaults.yaml`) with `-Wall -Werror`; `--sanitizer=address\|undefined\|thread` builds into `build_<san>/`; extra args go to colcon. Applies the small_gicp patches first. |
 | `scripts/test.sh` | `colcon test` (ctest `-j TEST_JOBS`, default 4) + results for the Release or a sanitizer build; `--quick` skips tests labelled `slow`. |
 | `scripts/check_consumer.sh [BAG]` | builds `examples/minimal_backend` in a fresh workspace against `install/` (proves the package exports); with a bag, runs it live against `stride_lo` and checks the factors. |
+| `scripts/check_determinism.sh [DIR]` | end-to-end determinism: a synthetic bag through `lo_replay` twice must give the same output hash and 0 false accepts. |
+| `scripts/gen_parameters_doc.sh` | regenerates the stride_core tables of `docs/parameters.md` from `schema.hpp` (the test `params_doc_up_to_date` fails when they drift). |
 | `scripts/tidy.sh` | clang-tidy over STRIDE's own C++ (needs `compile_commands.json` from a build). |
 | `scripts/patch_small_gicp.sh` | copies the pristine `src/third_party/small_gicp` to `.stride_patched/` and applies `patches/small_gicp/*.patch` (called by `build.sh`). |
 | `scripts/vendor_small_gicp.sh [tag]` | re-vendors upstream small_gicp (default `v1.0.1`). |
@@ -111,6 +113,19 @@ ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz o
 | `rtk_slam_eval.py BENCH_DIR` | scores trajectories at the RTK-SLAM dataset's surveyed checkpoints. |
 
 `stride_tools` entries run as `ros2 run stride_tools <name>`; `stride_synth_run` is on `PATH` after `source install/setup.bash`.
+
+## Continuous integration
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every pull request and push | Release build with `-Wall -Werror`, `test.sh --quick`, `check_determinism.sh`, `check_consumer.sh`; clang-tidy in a parallel job. Target: under 15 min with warm caches. |
+| `nightly.yml` | nightly, on demand | the full `test.sh` (slow fault suite included) on x86 and on an arm64 runner (the Jetson Orin architecture); a Humble build plus quick tests (experimental, allowed to fail). |
+| `sanitizers.yml` | nightly, on demand, `[sanitizers]` in a feature-branch commit message | ASan, UBSan and TSan builds, each running every test. |
+| `soak.yml` | weekly, on demand, `[soak]` in a feature-branch commit message | 8 h of synthetic data; memory must stay flat, 0 false accepts. |
+| `docs.yml` | push to main touching `docs/` | builds and publishes the documentation site. |
+
+All jobs build in the `ci` image (`docker/Dockerfile`), cached in GitHub Actions together with
+ccache, so only the first run of a new image compiles GTSAM.
 
 ## Documentation site
 

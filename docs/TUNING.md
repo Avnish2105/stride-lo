@@ -2,8 +2,8 @@
 
 Order matters: timing and extrinsics first, then registration, then covariance. Every step
 has a tool, and every change is judged by numbers (before and after, on the same bags). Most parameters
-live in `src/stride_ros/config/<robot>.yaml` (defaults in `default.yaml`; the schema with ranges and
-units is `stride_core/config/schema.hpp`).
+live in `src/stride_ros/config/<robot>.yaml` (defaults in `default.yaml`; every parameter with its range,
+units and user/expert level is in [parameters.md](parameters.md)).
 
 ## 0. Record the bags
 
@@ -137,3 +137,6 @@ ros2 run stride_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground
 `src/stride_ros/scripts/orin_setup.sh` (nvpmodel MAXN, jetson_clocks, performance governor).
 Pin the node with `runtime.cpu_affinity` and optionally `runtime.sched_fifo_priority`. Check
 `/diagnostics` timing: median ≤ 25 ms, p99 ≤ 50 ms (x86 laptop reference: 10.6 / 19.8 ms).
+If memory is tight, launch with `compute:=jetson_orin`: the 30 s map instead of the 1 km
+persistent map, 256 MB instead of 597 MB peak memory, about 5–9 % more drift. It does not
+measurably cut time; for that see [limitations.md](limitations.md#compute-budget-and-jetson-orin).

@@ -1,5 +1,5 @@
 # 8 h of synthetic data through one pipeline (DECISIONS I16): memory flat within +-5 %,
-# 0 false accepts. Manual or nightly.
+# 0 false accepts. Weekly, on demand, or on a feature-branch push with [soak] in the message.
 name: soak
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         description: hours of synthetic data
         default: '8'
   schedule:
-    - cron: '17 2 * * *'
+    - cron: '17 2 * * 0'      # weekly (Sunday)
   push:
     branches: ['feat/**']   # only when the head commit message contains [soak]
 jobs:
@@ -21,24 +21,7 @@ jobs:
       STRIDE_BAGS_DIR: ${{ github.workspace }}/.no_bags
     steps:
       - uses: actions/checkout@v4
-      - id: ids
-        run: |
-          echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
-          echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
-          mkdir -p "$STRIDE_BAGS_DIR"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/Dockerfile
-          target: ci
-          tags: stride-lo:ci
-          load: true
-          cache-from: type=gha,scope=stride-ci
-          build-args: |
-            BUILD_JOBS=2
-            USER_UID=${{ steps.ids.outputs.uid }}
-            USER_GID=${{ steps.ids.outputs.gid }}
+      - uses: ./.github/actions/ci-image
       - run: scripts/dc run --rm ci scripts/build.sh
       - name: Soak
         run: >

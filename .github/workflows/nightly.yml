@@ -1,0 +1,61 @@
+# Nightly (and on demand): everything too slow for the pull-request gate.
+#   full     all tests including the slow fault suite, plus the fault suite summary
+#   arm64    build and all tests on an arm64 runner (the Jetson Orin architecture)
+#   humble   build and quick tests on ROS 2 Humble (experimental: allowed to fail)
+# Sanitizers: sanitizers.yml; 8 h soak: soak.yml.
+name: nightly
+on:
+  schedule:
+    - cron: '41 1 * * *'
+  workflow_dispatch:
+env:
+  BUILD_JOBS: 2
+  STRIDE_BAGS_DIR: ${{ github.workspace }}/.no_bags
+jobs:
+  full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-image
+      - run: scripts/dc run --rm ci scripts/build.sh
+      - name: All tests (unit, fault suite, determinism, zero allocations)
+        run: scripts/dc run --rm ci scripts/test.sh
+      - name: Fault suite summary
+        run: scripts/dc run --rm ci bash -c 'source install/setup.bash && stride_synth_run suite'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: nightly-full-logs
+          path: |
+            log/
+            build/*/test_results/
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240      # the first run builds GTSAM for arm64; later runs hit the cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-image
+      - run: scripts/dc run --rm ci scripts/build.sh
+      - name: All tests
+        run: scripts/dc run --rm ci scripts/test.sh
+      - name: Replay determinism
+        run: scripts/dc run --rm ci scripts/check_determinism.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: nightly-arm64-logs
+          path: |
+            log/
+            build/*/test_results/
+  humble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-image
+        with:
+          ros-distro: humble
+      - run: scripts/dc run --rm ci scripts/build.sh
+      - run: scripts/dc run --rm ci scripts/test.sh --quick

@@ -74,7 +74,9 @@ The full tables, methods and known losses are in [docs/benchmarks.md](docs/bench
 | Synthetic fault suite (13 scenarios, 11 faults) | 0 false accepts | – |
 
 STRIDE has been validated on recorded real data and in simulation. It has not yet run live on a
-robot in the field, and Jetson Orin timing on real scans is still open.
+robot in the field, and Jetson Orin timing on real scans is still open. The known limitations
+(one false accept on Hilti Exp18, LOSTs, chain breaks in raw trajectories, sky-limited Mid-360
+scans) are listed with their causes in [docs/limitations.md](docs/limitations.md).
 
 ## Quick start
 
@@ -119,7 +121,8 @@ ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false rviz:=false  
 ```
 
 Launch arguments: `stride_lo.launch.py` takes `robot` (`anymal_c | stride_rig | default`),
-`config`, `use_sim_time`, `requests`, `supervisor`, `log_level`, `rviz`, `respawn` (crash
+`sensor` (a preset in `config/sensors/`), `compute` (`jetson_orin` for small computers),
+`config`, `use_sim_time`, `lidar_only`, `twist_bridge`, `requests`, `supervisor`, `log_level`, `rviz`, `respawn` (crash
 respawn, default true); `sim.launch.py` takes
 `scenario`, `seed`, `gazebo`, `gui`, `rviz`, `lo`, `record`, `rate`.
 
@@ -140,6 +143,8 @@ ros2 run stride_tools benchmark.py BENCH_DIR                # compare methods fr
 |---|---|
 | [INTEGRATION.md](docs/INTEGRATION.md) | inputs, outputs, factor semantics, consuming factors in a backend, new-robot checklist |
 | [TUNING.md](docs/TUNING.md) | bringing it up on a new robot: frames, time offsets, κ, degeneracy, Jetson |
+| [parameters.md](docs/parameters.md) | every parameter: user vs expert, default, range, meaning |
+| [limitations.md](docs/limitations.md) | known limitations: what fails, why, and what to do about it |
 | [benchmarks.md](docs/benchmarks.md) | GrandTour, Hilti 2022, RTK-SLAM and simulation results, with methods and known losses |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | packages, the life of one scan, state machine, where to change what |
 | [DESIGN.md](docs/DESIGN.md) | the specification |

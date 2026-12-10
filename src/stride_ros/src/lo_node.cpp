@@ -19,6 +19,8 @@
 #include "stride_ros/params.hpp"
 #include "stride_ros/urdf_kinematics.hpp"
 
+#include "stride_git_sha.h"  // generated at build time
+
 #ifndef STRIDE_GIT_SHA
 #define STRIDE_GIT_SHA "unknown"
 #endif

@@ -58,7 +58,7 @@ namespace {
 
 struct Args
 {
-  std::string bag, out = "replay_out", robot = "anymal_c", sensor;
+  std::string bag, out = "replay_out", robot = "anymal_c", sensor, compute;
   std::vector<std::string> configs, sets;
   std::string requests_from, requests_imu;
   double request_rate = 10.0;
@@ -77,7 +77,8 @@ struct Args
 void usage()
 {
   std::fprintf(stderr,
-    "lo_replay --bag DIR [--robot anymal_c|default|stride_rig] [--sensor PRESET] [--out DIR] [--config FILE]...\n"
+    "lo_replay --bag DIR [--robot anymal_c|default|stride_rig] [--sensor PRESET] [--compute PRESET]\n"
+    "          [--out DIR] [--config FILE]...\n"
     "          [--set name=value]... [--requests-from TOPIC | --requests-imu TOPIC [--request-rate HZ]]\n"
     "          [--request-latency S] [--start S] [--duration S] [--arrival bag|stamp] [--gt TOPIC]\n"
     "          [--verbose] [--scan-log FILE] [--cloud-dump FILE [--dump-window S0:S1]]\n"
@@ -121,6 +122,7 @@ int main(int argc, char ** argv)
     else if (s == "--out") {a.out = next();}
     else if (s == "--robot") {a.robot = next();}
     else if (s == "--sensor") {a.sensor = next();}
+    else if (s == "--compute") {a.compute = next();}
     else if (s == "--config") {a.configs.push_back(next());}
     else if (s == "--set") {a.sets.push_back(next());}
     else if (s == "--requests-from") {a.requests_from = next();}
@@ -146,12 +148,14 @@ int main(int argc, char ** argv)
   }
   if (a.bag.empty()) {usage(); return 2;}
 
-  // ---- configuration: stride_ros default.yaml + sensor preset + robot yaml + extra files + --set
+  // ---- configuration: stride_ros default.yaml + sensor preset + compute preset + robot yaml + extra
+  //      files + --set (the launch file's order)
   std::map<std::string, std::string> values;
   std::string err;
   const std::string share = ament_index_cpp::get_package_share_directory("stride_ros");
   std::vector<std::string> files = {share + "/config/default.yaml"};
   if (!a.sensor.empty()) {files.push_back(share + "/config/sensors/" + a.sensor + ".yaml");}
+  if (!a.compute.empty()) {files.push_back(share + "/config/compute/" + a.compute + ".yaml");}
   if (a.robot != "default") {files.push_back(share + "/config/" + a.robot + ".yaml");}
   files.insert(files.end(), a.configs.begin(), a.configs.end());
   for (const auto & f : files) {

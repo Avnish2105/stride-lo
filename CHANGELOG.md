@@ -45,8 +45,19 @@ All notable changes to stride-lo are listed here. The format follows
   allocation test also run on it. `stride_synth_bag --lidar-format pointcloud2` writes such bags.
 - Public documentation: `CONTRIBUTING.md`, `docs/benchmarks.md`, `docs/development.md`,
   this changelog, citation metadata, issue and pull-request templates.
+- Parameter reference `docs/parameters.md`: user vs expert parameters, generated from the
+  schema (`scripts/gen_parameters_doc.sh`; a test fails when it is out of date).
+- `docs/limitations.md`: known limitations with their causes and workarounds.
+- Compute presets in `stride_ros/config/compute/` (launch argument `compute:=`,
+  `lo_replay --compute`): `jetson_orin` turns the 1 km persistent map off (peak memory
+  597 → 256 MB, 5–9 % more drift; DECISIONS I69).
+- CI: a fast pull-request gate (quick tests, end-to-end replay determinism
+  `scripts/check_determinism.sh`, consumer check, clang-tidy); nightly full suite on x86 and
+  arm64 and an experimental Humble build; sanitizers nightly; soak weekly.
 
 ### Fixed
+- The git SHA in the node's log, `/diagnostics` and the black box is now refreshed on every
+  build. Before, it was read only when CMake configured the package, so it went stale.
 - `lo_replay --arrival stamp` now delivers a scan at the end of its period. Arrival at the last
   valid return made a spinning LiDAR's scan-to-scan jitter look like clock skew (Hilti 2022:
   14 % of scans rejected; DECISIONS I68).

@@ -122,6 +122,7 @@ cases) runs in CI and gives 0 false accepts.
 ## Timing
 
 On an x86 laptop with 2 threads, the median is about 10 ms and p99 about 20–55 ms per scan,
-depending on map size. Jetson Orin timing on real Mid-360 data is not yet measured. The 1 km
-persistent map (on by default) has rare re-bin spikes. Set `map.persistent: false` for a
-lower, flatter p99 on small CPUs.
+depending on map size. Jetson Orin timing on real Mid-360 data is not yet measured. The `jetson_orin` compute
+preset (30 s map instead of the 1 km persistent map) cuts peak memory from 597 to 256 MB at
+5–9 % more drift, but not measurably the time; see
+[limitations.md](limitations.md#compute-budget-and-jetson-orin).

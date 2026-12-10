@@ -4,7 +4,8 @@
 
   ros2 launch stride_ros stride_lo.launch.py robot:=anymal_c use_sim_time:=true
   args: robot (anymal_c | stride_rig | default), sensor (config/sensors/<name>.yaml: livox_mid360,
-        ouster_os1, velodyne_vlp16, hesai_xt32; '' = the Mid-360 defaults), config (extra params file), use_sim_time,
+        ouster_os1, velodyne_vlp16, hesai_xt32; '' = the Mid-360 defaults), compute
+        (config/compute/<name>.yaml, e.g. jetson_orin; '' = defaults), config (extra params file), use_sim_time,
         requests (true: emit.mode request on /stride_lo/node_request), supervisor, log_level,
         rviz (default true: RViz with rviz/stride_lo.rviz + lo_viz; rviz:=false on a headless robot),
         gt_topic (nav_msgs/Odometry ground truth for lo_viz, e.g. /sim/raw/odom; '' = none),
@@ -24,6 +25,7 @@ def _setup(context):
     share = get_package_share_directory('stride_ros')
     robot = LaunchConfiguration('robot').perform(context)
     sensor = LaunchConfiguration('sensor').perform(context)
+    compute = LaunchConfiguration('compute').perform(context)
     extra = LaunchConfiguration('config').perform(context)
     use_sim_time = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
     requests = LaunchConfiguration('requests').perform(context).lower() == 'true'
@@ -46,6 +48,12 @@ def _setup(context):
             presets = sorted(f[:-5] for f in os.listdir(os.path.join(share, 'config', 'sensors')))
             raise RuntimeError(f'no sensor preset "{sensor}" (have: {", ".join(presets)})')
         params.append(sensor_file)
+    if compute:
+        compute_file = os.path.join(share, 'config', 'compute', f'{compute}.yaml')
+        if not os.path.exists(compute_file):
+            presets = sorted(f[:-5] for f in os.listdir(os.path.join(share, 'config', 'compute')))
+            raise RuntimeError(f'no compute preset "{compute}" (have: {", ".join(presets)})')
+        params.append(compute_file)
     robot_file = os.path.join(share, 'config', f'{robot}.yaml')
     if robot != 'default':
         if not os.path.exists(robot_file):
@@ -92,6 +100,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('robot', default_value='anymal_c'),
         DeclareLaunchArgument('sensor', default_value=''),
+        DeclareLaunchArgument('compute', default_value=''),
         DeclareLaunchArgument('config', default_value=''),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('requests', default_value='false'),

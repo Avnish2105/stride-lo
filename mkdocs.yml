@@ -36,8 +36,10 @@ nav:
   - Use it:
       - Integration: INTEGRATION.md
       - Tuning on a robot: TUNING.md
+      - Parameters: parameters.md
   - Results:
       - Benchmarks: benchmarks.md
+      - Known limitations: limitations.md
   - How it works:
       - Architecture: ARCHITECTURE.md
       - Design specification: DESIGN.md
