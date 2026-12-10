@@ -448,17 +448,29 @@ void toPointCloud2(const stride::RawScan & scan, const std::string & frame_id,
   msg.height = 1;
   msg.width = static_cast<std::uint32_t>(scan.size);
   msg.is_dense = false;
-  sensor_msgs::PointCloud2Iterator<float> x(msg, "x"), y(msg, "y"), z(msg, "z"), in(msg, "intensity");
-  sensor_msgs::PointCloud2Iterator<std::uint32_t> t(msg, "t");
-  sensor_msgs::PointCloud2Iterator<std::uint16_t> ring(msg, "ring");
-  for (std::size_t i = 0; i < scan.size; ++i, ++x, ++y, ++z, ++in, ++t, ++ring) {
+  // The fields are packed (point_step 22), so from the second point on they are not aligned
+  // for their type: write them byte-wise (PointCloud2Iterator<float> would bind a misaligned
+  // float&, undefined behaviour that UBSan reports).
+  std::size_t off_x = 0, off_y = 0, off_z = 0, off_in = 0, off_t = 0, off_ring = 0;
+  for (const auto & f : msg.fields) {
+    if (f.name == "x") {off_x = f.offset;}
+    else if (f.name == "y") {off_y = f.offset;}
+    else if (f.name == "z") {off_z = f.offset;}
+    else if (f.name == "intensity") {off_in = f.offset;}
+    else if (f.name == "t") {off_t = f.offset;}
+    else if (f.name == "ring") {off_ring = f.offset;}
+  }
+  for (std::size_t i = 0; i < scan.size; ++i) {
     const stride::RawPoint & r = scan.points[i];
-    *x = r.x;
-    *y = r.y;
-    *z = r.z;
-    *in = static_cast<float>(r.reflectivity);
-    *t = r.offset_ns;
-    *ring = r.line;
+    std::uint8_t * p = msg.data.data() + i * msg.point_step;
+    const float in = static_cast<float>(r.reflectivity);
+    const std::uint16_t ring = r.line;
+    std::memcpy(p + off_x, &r.x, sizeof(float));
+    std::memcpy(p + off_y, &r.y, sizeof(float));
+    std::memcpy(p + off_z, &r.z, sizeof(float));
+    std::memcpy(p + off_in, &in, sizeof(float));
+    std::memcpy(p + off_t, &r.offset_ns, sizeof(std::uint32_t));
+    std::memcpy(p + off_ring, &ring, sizeof(std::uint16_t));
   }
 }
 
