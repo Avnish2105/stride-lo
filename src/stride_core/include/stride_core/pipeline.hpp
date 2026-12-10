@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 
 #include "stride_core/config/config.hpp"
@@ -217,6 +218,7 @@ private:
   std::uint64_t chain_id_{0};
   TimeNs last_stale_check_{0};
   TimeNs last_old_count_{0};
+  TimeNs last_reject_t_{std::numeric_limits<TimeNs>::min()};   ///< for integrity.gyro_gap_scale
   bool just_lost_{false};
   bool gyro_available_for_check_{false};
   // long map state

@@ -127,7 +127,7 @@ std::vector<std::string> scenarioNames()
 std::vector<std::string> faultSuiteNames()
 {
   return {"imu_dropout", "clock_jump", "ptp_loss", "point_dropout", "lens_blocked", "leg_in_fov",
-    "crowd", "corridor", "open_field", "stairs", "turn180"};
+    "crowd", "corridor", "open_field", "stairs", "turn180", "gyro_spike"};
 }
 
 Scenario makeScenario(const std::string & full_name, std::uint64_t seed)
@@ -147,7 +147,7 @@ Scenario makeScenario(const std::string & full_name, std::uint64_t seed)
     };
 
   if (name == "room" || name == "imu_dropout" || name == "clock_jump" || name == "ptp_loss" ||
-    name == "point_dropout" || name == "lens_blocked" || name == "leg_in_fov")
+    name == "point_dropout" || name == "lens_blocked" || name == "leg_in_fov" || name == "gyro_spike")
   {
     room();
     if (name == "imu_dropout") {
@@ -161,6 +161,10 @@ Scenario makeScenario(const std::string & full_name, std::uint64_t seed)
       sc.faults.push_back({FaultType::POINT_DROPOUT, 0.0, 1e9, 0.5});
     } else if (name == "lens_blocked") {
       sc.faults.push_back({FaultType::LENS_BLOCKED, 10.0, 3.0, 0.0});
+    } else if (name == "gyro_spike") {
+      // one bad interval like GrandTour ARC-2 at 335 s: ~3.4 deg of gyro error in 50 ms, above
+      // the 3 deg default gyro limit, then a sane gyro again
+      sc.faults.push_back({FaultType::GYRO_SPIKE, 10.02, 0.05, 1.2});
     } else if (name == "leg_in_fov") {
       sc.leg_override = 0;                        // LF raised in front of the sensor
       sc.faults.push_back({FaultType::JOINTS_LOST, 12.0, 2.0, 0.0});
@@ -417,6 +421,8 @@ void Simulator::generateImu()
     ImuSample m;
     m.t = fromSec(t);
     m.gyro = R_bi.inverse() * w_body + bg + sg * noise_g;
+    const Fault * fs = nullptr;
+    if (faultActive(FaultType::GYRO_SPIKE, t, &fs)) {m.gyro.x() += fs->magnitude;}
     Vec3 f = R_wi.inverse() * (a_world + Vec3(0.0, 0.0, kG)) + s.accel_bias + sa * noise_a;
     if (s.accel_in_g) {f /= kG;}
     m.acc = f;

@@ -261,6 +261,7 @@ void Pipeline::reject(RejectReason reason, bool)
 {
   res_.verdict = Verdict::REJECT;
   res_.reason = reason;
+  last_reject_t_ = res_.t_ref;
   ++diag_.rejected;
   ++diag_.reject_reasons[static_cast<std::size_t>(reason)];
   emitter_.noteReject();
@@ -489,7 +490,14 @@ Pipeline::Verdicts Pipeline::evaluate(
         const SO3 R_li = ext_.T_lidar_imu.so3();
         const SO3 dR_gyro = R_li * dR_imu * R_li.inverse();
         res_.gyro_dev_deg = angleOf(d.so3().inverse() * dR_gyro) * kRadToDeg;
-        if (angleOf(d.so3().inverse() * dR_gyro) > cfg_.integrity.gyro_rot_max_deg * kDegToRad) {
+        double lim_deg = cfg_.integrity.gyro_rot_max_deg;
+        if (last_reject_t_ > t_prev_ && cfg_.integrity.gyro_gap_scale > 0.0) {
+          // the interval spans rejected scans: the gap factor's rotation sigma grows with it
+          // (cov.gap_rot_deg_per_s, I46), so may the tolerance (see config)
+          lim_deg += cfg_.integrity.gyro_gap_scale * cfg_.cov.gap_rot_deg_per_s *
+            std::max(toSec(t_ref - t_prev_) - cfg_.scan.period, 0.0);
+        }
+        if (angleOf(d.so3().inverse() * dR_gyro) > lim_deg * kDegToRad) {
           return fail(RejectReason::GYRO_MISMATCH);
         }
       }
@@ -502,11 +510,23 @@ Pipeline::Verdicts Pipeline::evaluate(
   }
   if (!recovering) {
     // RECOVERING seeds span seconds; the wide gate is the point there (DECISIONS I13)
-    const SE3 dev = seed.T_seed.inverse() * a.T;
-    if (dev.translation().norm() > cfg_.integrity.seed_dev_trans * scale ||
-      angleOf(dev) > cfg_.integrity.seed_dev_rot_deg * kDegToRad * scale)
-    {
-      return fail(RejectReason::SEED_DEVIATION);
+    auto beyond = [&](const SE3 & T_s) {
+        const SE3 dev = T_s.inverse() * a.T;
+        return dev.translation().norm() > cfg_.integrity.seed_dev_trans * scale ||
+               angleOf(dev) > cfg_.integrity.seed_dev_rot_deg * kDegToRad * scale;
+      };
+    if (beyond(seed.T_seed)) {
+      // a graph pose jump inside this interval seeds the solve far off; if LO's own velocity
+      // predicts the solve, treat the scan as fallback-seeded (config: seed_dev_lo_check)
+      bool rescued = false;
+      if (cfg_.integrity.seed_dev_lo_check && seed.translation_from_graph && lo_vel_.valid &&
+        has_prev_)
+      {
+        const SE3 T_lo = T_prev_ * SE3(seed.delta.so3(), lo_vel_.v_lidar * toSec(t_ref - t_prev_));
+        rescued = !beyond(T_lo);
+      }
+      if (!rescued) {return fail(RejectReason::SEED_DEVIATION);}
+      out.flags |= flags::SEED_FALLBACK | flags::SEED_NO_GRAPH;
     }
   }
   Eigen::LLT<Mat6> llt(a.H);

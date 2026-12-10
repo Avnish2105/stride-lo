@@ -39,6 +39,7 @@ enum class FaultType {
   POINT_DROPOUT,    ///< fraction `magnitude` of points become no-returns during the window
   LENS_BLOCKED,     ///< half of the field of view returns dust at 0.15-0.4 m during the window
   JOINTS_LOST,      ///< no joint states during the window
+  GYRO_SPIKE,       ///< gyro reads `magnitude` rad/s too much about IMU x during the window (an impact)
 };
 
 struct Fault

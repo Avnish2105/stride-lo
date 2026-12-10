@@ -184,6 +184,10 @@ void visitParams(Config & c, Visitor & v)
     "Residual median window");
   v.integer("integrity.residual_warmup", c.integrity.residual_warmup, 0, 10000,
     "Scans before the residual check");
+  v.boolean("integrity.seed_dev_lo_check", c.integrity.seed_dev_lo_check,
+    "Graph-seeded scan failing the seed check: accept if it agrees with LO's velocity prediction (fallback-seeded)");
+  v.number("integrity.gyro_gap_scale", c.integrity.gyro_gap_scale, 0.0, 1.0,
+    "After a reject: gyro limit += scale * cov.gap_rot_deg_per_s * (interval - scan.period) (0 = off)");
   v.number("integrity.gyro_rot_max_deg", c.integrity.gyro_rot_max_deg, 0.01, 180.0,
     "Max LO vs gyro rotation [deg]");
   v.number("integrity.v_max", c.integrity.v_max, 0.01, 100.0, "Max speed [m/s]");

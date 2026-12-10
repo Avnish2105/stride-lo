@@ -221,6 +221,17 @@ struct Config
     int residual_window = 50;
     int residual_warmup = 10;              ///< scans before the residual check applies
     double gyro_rot_max_deg = 3.0;         ///< gate only
+    /// A graph-seeded scan that fails the seed-deviation check is checked once more against LO's
+    /// own velocity prediction; if it passes there, it is accepted as a fallback-seeded scan
+    /// (SEED_FALLBACK | SEED_NO_GRAPH: the fallback Σ scale and the graph-difference cover
+    /// apply). For graph pose jumps the gate cannot see (GrandTour ALB-2, ARC-5: 26-45 cm in
+    /// 0.1 s while the solve agreed with GT to 1-3 cm). Other scans are unaffected.
+    bool seed_dev_lo_check = true;        ///< on by default (DECISIONS I70)
+    /// After a reject, the check interval starts at the last accepted scan and so keeps a
+    /// one-interval gyro error (an impact: GrandTour ARC-2, 1.3 deg in 0.1 s) in every later
+    /// check. Over such an interval the limit grows by scale * cov.gap_rot_deg_per_s *
+    /// (dt - scan.period), never above the rotation sigma the gap factor will carry. 0 = off.
+    double gyro_gap_scale = 1.0;          ///< on by default (I71); needs cov.gap_rot_deg_per_s > 0
     double v_max = 2.5;                    ///< [m/s]
     double w_max = 4.0;                    ///< [rad/s]
     double seed_dev_trans = 0.3;           ///< [m]

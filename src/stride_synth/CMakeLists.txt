@@ -72,7 +72,8 @@ if(BUILD_TESTING)
     # One label only: gtest_discover_tests flattens a list-valued property.
     set(test_label synth)
     if(test_name STREQUAL "test_fault_suite" OR test_name STREQUAL "test_long_map_sim" OR
-      test_name STREQUAL "test_witness_sim" OR test_name STREQUAL "test_moving_object_sim")
+      test_name STREQUAL "test_witness_sim" OR test_name STREQUAL "test_moving_object_sim" OR
+      test_name STREQUAL "test_graph_jump_sim")
       set(test_label slow)
     endif()
     gtest_discover_tests(${test_name} DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 120

@@ -18,6 +18,13 @@ All notable changes to stride-lo are listed here. The format follows
   unchanged.
 
 ### Added
+- Fewer LOSTs on legged data (GrandTour, 31 missions: 10 -> 5, chain breaks 4 -> 3, false
+  accepts unchanged): a scan rejected for seed deviation is kept when LO's own velocity predicts
+  it, as fallback-seeded (`integrity.seed_dev_lo_check`, on by default). After a reject, the gyro
+  limit grows with the gap Σ (`integrity.gyro_gap_scale`, needs `cov.gap_rot_deg_per_s` > 0).
+  New synthetic fault `gyro_spike` in the fault suite.
+- `lo_replay --scan-log`: per-scan reject reason, state, chain id, and the solve's and seed's
+  motion since the last accepted scan.
 - `stride_factor`: header-only, Eigen-only helpers to use a `LoFactor` in any estimator:
   message to Eigen with validity checks, frame change, square-root information, the SE(3)
   between residual (templated for Ceres autodiff, equal to GTSAM's), twist with covariance for

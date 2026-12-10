@@ -71,6 +71,13 @@ points about the base origin with that lever arm (DECISIONS I28).
   graph, the LO-velocity fallback decays in unobserved directions with `seed.fallback_decay_tau`
   (1 s). Set it to 0 only on a robot whose platform / corridor axis really keeps moving at constant
   speed with no graph odometry.
+- A graph pose jump inside one scan interval can pass the gate and seed the solve far off. A scan
+  rejected for `seed_deviation` is then checked against LO's own velocity and kept as
+  fallback-seeded, with a wider Σ, if that predicts it (`integrity.seed_dev_lo_check`, I70).
+- Set the gap terms (`cov.gap_rot_deg_per_s`, `cov.gap_trans_per_s`; GrandTour 5 °/s and 0.5 m/s,
+  I46) on a real robot. Besides widening factors that span rejected scans, the rotation term lets
+  the gyro check tolerate one bad gyro interval (an impact) after a reject instead of
+  rejecting every later scan (`integrity.gyro_gap_scale`, I71). At 0 that does nothing.
 - Point covariance shape (`knn.adaptive_gain` 10, `knn.adaptive_max` 0.1, I62): crisp planes keep
   `knn.plane_eps`, rough neighbourhoods (foliage, gravel, blobs) get up to `adaptive_max`. Too much
   rounding (cap 1.0) cost heading in structured scenes (ROOT-1 yaw slips); a global `plane_eps`

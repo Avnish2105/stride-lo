@@ -124,3 +124,30 @@ TEST(Nominal, OverlapModeEmitsKeyframes)
   EXPECT_GT(out.metrics.factors, 5);
   EXPECT_LT(out.metrics.factors, out.metrics.scans / 2);   // keyframes, not every scan
 }
+
+TEST(Recovery, GyroSpikeDoesNotCascadeWithGapScaledLimit)
+{
+  // One bad gyro interval stays inside every later check (the interval starts at the last
+  // accepted scan), so the rejects cascade. integrity.gyro_gap_scale lets the limit grow with
+  // the gap factor's rotation sigma: the run recovers after the spike, still 0 false accepts.
+  const Scenario sc = makeScenario("gyro_spike", 1);
+  auto run = [&](double scale) {
+      Config cfg = syntheticConfig(sc, true);
+      cfg.cov.gap_rot_deg_per_s = 5.0;
+      cfg.cov.gap_trans_per_s = 0.5;
+      cfg.integrity.gyro_gap_scale = scale;
+      EXPECT_TRUE(validate(cfg).empty());
+      RunOptions opt;
+      return runScenario(sc, cfg, opt).metrics;
+    };
+  const RunMetrics off = run(0.0);
+  const RunMetrics on = run(1.0);
+  std::printf("gyro_spike off %s\n", off.summary().c_str());
+  std::printf("gyro_spike on  %s\n", on.summary().c_str());
+  EXPECT_EQ(off.false_accepts, 0);
+  EXPECT_EQ(on.false_accepts, 0);
+  EXPECT_GE(off.rejected, 5);        // the cascade: a LOST
+  EXPECT_LE(on.rejected, 2);
+  EXPECT_LT(on.max_lost_s, 0.5);
+  EXPECT_EQ(on.chain_breaks, 0u);
+}

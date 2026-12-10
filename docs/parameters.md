@@ -85,7 +85,7 @@ The 16 stride_core parameters a typical integration sets. Sensor presets (`confi
 
 ## Core: expert parameters
 
-The other 204. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
+The other 206. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
 
 ### `limits`
 
@@ -259,6 +259,8 @@ The other 204. Their defaults are the tuned, validated values; change one only w
 | `integrity.residual_ratio_max` | double | `2` | 1 … 100 | Max residual RMS / running median |
 | `integrity.residual_window` | int | `50` | 1 … 10000 | Residual median window |
 | `integrity.residual_warmup` | int | `10` | 0 … 10000 | Scans before the residual check |
+| `integrity.seed_dev_lo_check` | bool | `true` |  | Graph-seeded scan failing the seed check: accept if it agrees with LO's velocity prediction (fallback-seeded) |
+| `integrity.gyro_gap_scale` | double | `1` | 0 … 1 | After a reject: gyro limit += scale * cov.gap_rot_deg_per_s * (interval - scan.period) (0 = off) |
 | `integrity.gyro_rot_max_deg` | double | `3` | 0.01 … 180 | Max LO vs gyro rotation [deg] |
 | `integrity.v_max` | double | `2.5` | 0.01 … 100 | Max speed [m/s] |
 | `integrity.w_max` | double | `4` | 0.01 … 100 | Max angular rate [rad/s] |
