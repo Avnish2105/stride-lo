@@ -328,8 +328,9 @@ Validated (numbers and methods in [benchmarks.md](benchmarks.md)):
 - the Ouster and Velodyne presets (section 2.1) wait for a report from someone with the
   hardware; the Hesai preset has been run on recorded data only, not on a live sensor;
 - a live run on a robot in the field;
-- Jetson Orin timing on real scans (laptop p99 is 30–45 ms on large missions, so the 50 ms
-  budget may be tight; [limitations.md](limitations.md#compute-budget-and-jetson-orin));
+- Jetson Orin timing on real scans (measured on synthetic and simulated scans only; the
+  projection for large real missions exceeds the 50 ms p99 budget;
+  [limitations.md](limitations.md#compute-budget-and-jetson-orin));
 - PTP drift, which needs the hardware PTP monitor.
 
 Do those (checklist steps 5–6) before relying on STRIDE in the field.

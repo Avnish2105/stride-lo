@@ -57,11 +57,18 @@ please open an issue with a bag snippet, your config and `/diagnostics`.
 ## Compute budget and Jetson Orin
 
 STRIDE's budget is a median of 25 ms and a p99 of 50 ms per scan on 2 cores of a Jetson AGX
-Orin. It has been timed only on an x86 laptop with 2 threads. There, with the defaults on
-GrandTour, the whole-run median is 11–16 ms and the p99 is 30–45 ms on the large missions.
-The spread is from run to run of the same bag and config, depending on machine load. An Orin
-core is slower than a laptop core, so the p99 budget will likely be tight or exceeded on large
-missions. This is not measured yet.
+Orin (MAXN, `orin_setup.sh`, 2 pinned cores). The Orin has been timed on synthetic and
+simulated scans only:
+- the synthetic scenarios: worst median 13.6 ms, worst p99 17.2 ms;
+- `lo_replay` of simulated Mid-360 bags: p99 11–14 ms;
+- the live node: p99 11.7 ms.
+
+That was 1.4–1.7× the time of the same runs on an x86 laptop. Those runs predate the 1 km
+persistent map. On real GrandTour missions with today's defaults, the laptop's whole-run
+median is 11–16 ms and its p99 30–45 ms on the large missions. The spread is from run to run of
+the same bag and config, with machine load. Scaled by 1.4–1.7×, that is about 45–75 ms on an
+Orin. **The p99 budget is likely exceeded on large real missions.** This is a projection, not a
+measurement.
 
 The compute preset `jetson_orin` (`compute:=jetson_orin`, or `lo_replay --compute
 jetson_orin`) turns the 1 km persistent map off and uses the 30 s map. Measured on KAEB-1,
@@ -75,7 +82,7 @@ SBB-1 and ARC-2 (laptop, defaults run twice):
 | False accepts, LOSTs, NEES | – | unchanged |
 
 The preset saves memory, not measurable time: its p99 is inside the run-to-run spread of the
-defaults. If an Orin misses the time budget, the levers are the registration point budget
+defaults. If an Orin misses the time budget (or the laptop numbers above already worry you), the levers are the registration point budget
 (`limits.max_registration_points`, `voxel.*`) and the GICP iterations (`gicp.*`). Each one
 costs accuracy and needs a before/after replay ([TUNING.md](TUNING.md)). Start with the
 defaults, check `/diagnostics` timing on the robot (after `src/stride_ros/scripts/orin_setup.sh`),

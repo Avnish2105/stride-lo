@@ -116,7 +116,7 @@ ros2 run stride_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground
   `map.persistent=true; seed.graph_gate_observable=true; cov.graph_check_min=0.04;
   cov.graph_check_rot_min_deg=0.4; witness.resolve=true; limits.map_fine_capacity=1500000;
   limits.map_coarse_capacity=300000` (about 0.3–0.4 GB more memory, more time per scan). Set
-  `map.persistent: false` for the 30 s map, e.g. if the Orin misses its time budget.
+  `map.persistent: false` for the 30 s map, e.g. if memory is tight (the `jetson_orin` preset).
   - `map.persistent`: a FAST-LIO-style map that remembers a 1 km cube (`map.cube_half` 500 m).
     `map.confirm_scans` / `map.confirm_span` keep only content seen in that many scans over that
     span. The default 1 / 0 s keeps everything, which was the most accurate on GrandTour.
