@@ -53,3 +53,4 @@ CLAUDE.md
 .devcontainer/local/
 docker/compose.local.yml
 docker/compose.local.sh
+site/

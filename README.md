@@ -6,6 +6,12 @@
 
 **Integrity-checked LiDAR odometry factors for your own state estimator.**
 
+![STRIDE on the synthetic demo scene: a featureless corridor between two rooms](docs/media/demo.gif)
+
+*Synthetic scene (`scripts/demo_gif.sh`): in the 70 m featureless corridor the along-axis position is
+unobservable, so STRIDE marks its factors DEGRADED and widens Σ along that axis (orange); the
+actual error (black) stays inside the claimed 3σ throughout.*
+
 STRIDE turns a LiDAR into a stream of relative-pose measurements for
 the estimator you already run, whether a factor graph or a filter. Each measurement carries a
 calibrated 6×6 covariance, a health value and the directions the scene cannot observe. It
@@ -88,6 +94,8 @@ STRIDE, a demo GTSAM backend and RViz:
 scripts/screen start && export DISPLAY=:99        # in the container; view at http://localhost:6080
 ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false
 ```
+
+Or replay a sample bag offline and score it in a minute: [docs/quickstart.md](docs/quickstart.md).
 
 Then wire it into your own estimator by following [docs/INTEGRATION.md](docs/INTEGRATION.md),
 starting from the robot template

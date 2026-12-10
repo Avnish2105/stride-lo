@@ -1,0 +1,48 @@
+site_name: STRIDE LiDAR odometry
+site_description: Integrity-checked LiDAR odometry factors for your own state estimator
+site_url: https://avnish2105.github.io/stride-lo/
+repo_url: https://github.com/Avnish2105/stride-lo
+repo_name: stride-lo
+edit_uri: edit/main/docs/
+docs_dir: docs
+hooks:
+  - scripts/mkdocs_hooks.py
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - scheme: default
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - scheme: slate
+      toggle: {icon: material/brightness-4, name: Light mode}
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.arithmatex: {generic: true}
+validation:
+  links:
+    not_found: info              # docs link into the source tree (../src/...), resolved on GitHub
+    unrecognized_links: info
+nav:
+  - Home: index.md
+  - Quick start: quickstart.md
+  - Use it:
+      - Integration: INTEGRATION.md
+      - Tuning on a robot: TUNING.md
+  - Results:
+      - Benchmarks: benchmarks.md
+  - How it works:
+      - Architecture: ARCHITECTURE.md
+      - Design specification: DESIGN.md
+      - Design decisions: DECISIONS.md
+      - Long map (opt-in): long_map.md
+  - Contributing:
+      - Development: development.md
+      - Vendored small_gicp: SMALL_GICP.md

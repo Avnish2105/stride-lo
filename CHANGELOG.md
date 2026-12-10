@@ -68,3 +68,6 @@ All notable changes to stride-lo are listed here. The format follows
 - `evaluate.py --gyro-bag`: factor rotation scored against ground truth at its own stamps,
   bridged with the gyro, for low-rate ground truth of fast motion.
 - `hesai_xt32` preset validated on recorded data, with its own rotation Σ terms (DECISIONS I67).
+- Documentation site (mkdocs-material, `mkdocs.yml`, GitHub Pages workflow `docs.yml`), a quick
+  start (`docs/quickstart.md`, `scripts/get_sample_data.sh`) and the README animation, rendered from
+  a replay of the synthetic `demo` scene (`scripts/demo_gif.sh`).

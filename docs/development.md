@@ -112,6 +112,20 @@ ros2 launch stride_sim sim.launch.py scenario:=crowd gazebo:=false      # RViz o
 
 `stride_tools` entries run as `ros2 run stride_tools <name>`; `stride_synth_run` is on `PATH` after `source install/setup.bash`.
 
+## Documentation site
+
+The site is built from `docs/` by mkdocs-material (`mkdocs.yml`) and published to GitHub Pages
+by `.github/workflows/docs.yml` on every push to main that touches the docs. To preview locally:
+
+```bash
+pip install mkdocs-material
+mkdocs serve                      # http://127.0.0.1:8000
+```
+
+Links from `docs/` into the source tree (`../src/...`) are rewritten to GitHub URLs by
+`scripts/mkdocs_hooks.py`. The README animation `docs/media/demo.gif` is rebuilt with
+`scripts/demo_gif.sh`.
+
 ## Data
 
 Bags are optional and not in git: the synthetic simulator (`stride_synth`, `stride_sim`) needs none.

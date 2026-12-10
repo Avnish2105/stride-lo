@@ -19,6 +19,7 @@
 #endif
 #include <nav_msgs/msg/odometry.hpp>
 #include <rosbag2_cpp/writer.hpp>
+#include <rosbag2_storage/topic_metadata.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -152,6 +153,16 @@ int main(int argc, char ** argv)
   t.transform.translation.z = pose.position.z;
   t.transform.rotation = pose.orientation;
   tf.transforms.push_back(t);
+  {
+    // latched like a real robot_state_publisher, so `ros2 bag play` offers it transient-local and
+    // the node's static TF listener receives it (volatile: incompatible QoS, nothing arrives)
+    rosbag2_storage::TopicMetadata meta;
+    meta.name = "/tf_static";
+    meta.type = "tf2_msgs/msg/TFMessage";
+    meta.serialization_format = "cdr";
+    meta.offered_qos_profiles = {rclcpp::QoS(1).reliable().transient_local()};
+    w.create_topic(meta);
+  }
   w.write(tf, "/tf_static", rclcpp::Time(0, 0, RCL_ROS_TIME));
   BagSink sink(w, sim, format == "pointcloud2");
   sim.run(sink, tmax);
