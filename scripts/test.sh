@@ -28,10 +28,10 @@ done
 suffix=""
 [ -n "$sanitizer" ] && suffix="_${sanitizer}"
 skip=(small_gicp)
-# Sanitizer runs skip stride_gtsam: the prebuilt GTSAM is not instrumented, and Eigen's
-# aligned allocations crossing into it are reported as bad frees (ASan). The adapter's tests
-# run in the Release build.
-[ -n "$sanitizer" ] && skip+=(stride_gtsam)
+# Sanitizer runs skip stride_gtsam and stride_lio_example: the prebuilt GTSAM is not
+# instrumented, and Eigen's aligned allocations crossing into it are reported as bad frees
+# (ASan). Their tests run in the Release build.
+[ -n "$sanitizer" ] && skip+=(stride_gtsam stride_lio_example)
 if [ -z "${AMENT_PREFIX_PATH:-}" ] || [ -z "${STRIDE_UNDERLAY:-}" ]; then
   source /usr/local/bin/stride_env.sh
 fi
