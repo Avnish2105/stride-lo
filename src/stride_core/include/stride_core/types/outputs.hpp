@@ -88,6 +88,11 @@ struct ScanResult
   double near_fraction{0};        ///< share of returns within the blockage radius
   double seed_dev_trans{0};       ///< |registration - seed| [m] (debug)
   double seed_dev_rot_deg{0};
+  /// Base-frame motion since the last accepted scan, [rx ry rz tx ty tz] (debug; set whenever a
+  /// registration ran, also on REJECT): the solve and the seed, over step_dt [s] (0: no previous).
+  Vec6 solve_step_base{Vec6::Zero()};
+  Vec6 seed_step_base{Vec6::Zero()};
+  double step_dt{0};
   double post_degenerate_sigma{0};   ///< corridor-exit cover, first recent degenerate dir (debug)
   double max_step_trans{0};       ///< largest solver step [m] (debug)
   double max_step_rot_deg{0};

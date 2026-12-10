@@ -545,6 +545,12 @@ void Pipeline::handleTracking(
     res_.seed_dev_rot_deg = angleOf(dev) * kRadToDeg;
     res_.max_step_trans = a.max_step_trans;
     res_.max_step_rot_deg = a.max_step_rot * kRadToDeg;
+    if (has_prev_) {
+      const SE3 Tb_inv = T_lidar_base_.inverse();
+      res_.solve_step_base = logRT(Tb_inv * (T_prev_.inverse() * a.T) * T_lidar_base_);
+      res_.seed_step_base = logRT(Tb_inv * (T_prev_.inverse() * seed.T_seed) * T_lidar_base_);
+      res_.step_dt = toSec(t_ref - t_prev_);
+    }
   }
 
   t0 = WallClock::now();
