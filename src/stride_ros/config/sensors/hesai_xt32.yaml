@@ -33,7 +33,7 @@ stride_lo:
       max_raw_points: 131072
     cov:
       # Rotation Σ for this sensor (DECISIONS I67): the Mid-360 defaults left 0.1 s rotation errors
-      # of 0.6-1.1 deg during fast handheld turns outside Σ (Hilti Exp18: 10 false accepts).
-      # Chosen on Exp14, checked on Exp18: 0 false accepts, mean NEES 1.25.
+      # of 0.6-1.1 deg during fast handheld turns outside Σ.
+      # Chosen on Exp14, checked on Exp18 (GT-anchored scoring): false accepts 10 -> 1, mean NEES 3.0 -> 1.05.
       floor_rot_deg: 0.15
       rate_rot: 0.02

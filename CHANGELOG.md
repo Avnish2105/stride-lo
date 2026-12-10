@@ -47,6 +47,9 @@ All notable changes to stride-lo are listed here. The format follows
   this changelog, citation metadata, issue and pull-request templates.
 
 ### Fixed
+- `lo_replay --arrival stamp` now delivers a scan at the end of its period. Arrival at the last
+  valid return made a spinning LiDAR's scan-to-scan jitter look like clock skew (Hilti 2022:
+  14 % of scans rejected; DECISIONS I68).
 - Corridor exit: the first factors after a degenerate stretch could be confidently wrong when the
   solve snapped the accumulated drift onto the end wall (synthetic `demo` scene: NEES 68). Σ now
   covers that correction along the formerly degenerate direction for 2 s
@@ -60,3 +63,8 @@ All notable changes to stride-lo are listed here. The format follows
 - 1 km persistent map, witness feedback and moving-object re-solve (on by default).
 - Twist seed fallback and shape-adaptive point covariance (on by default).
 - Benchmarks on GrandTour, RTK-SLAM and simulation (`docs/benchmarks.md`).
+- Hilti SLAM Challenge 2022 benchmark (`benchmarks/hilti2022`): download, conversion, STRIDE vs
+  FAST-LIO2 vs KISS-ICP on a handheld Hesai XT32; shared runners in `benchmarks/common`.
+- `evaluate.py --gyro-bag`: factor rotation scored against ground truth at its own stamps,
+  bridged with the gyro, for low-rate ground truth of fast motion.
+- `hesai_xt32` preset validated on recorded data, with its own rotation Σ terms (DECISIONS I67).

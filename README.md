@@ -63,6 +63,7 @@ The full tables, methods and known losses are in [docs/benchmarks.md](docs/bench
 | Dataset | STRIDE | Reference |
 |---|---|---|
 | GrandTour, 31 real ANYmal D missions (Mid-360) | ATE 1.06× FAST-LIO2's (geo-mean per mission); 0.1 s error 5.8 mm (FAST-LIO2 11.3 mm); 0 diverged (FAST-LIO2: 4); 0 false accepts | FAST-LIO2, published config |
+| Hilti 2022, handheld Hesai XT32 (2 sequences) | 0.1 s error 7.6 / 10.8 mm (FAST-LIO2 9.2 / 15.5 mm); 1 false accept in 1324 factors (GT-anchored); trajectory ATE behind FAST-LIO2 (LOSTs break the chain) | FAST-LIO2 and KISS-ICP, published configs |
 | RTK-SLAM, handheld Mid-360 (construction sequences) | 0.242 / 0.065 m checkpoint RMSE | FAST-LIO-SAM 0.220 / 0.089 m |
 | Synthetic fault suite (13 scenarios, 11 faults) | 0 false accepts | – |
 
@@ -131,7 +132,7 @@ ros2 run stride_tools benchmark.py BENCH_DIR                # compare methods fr
 |---|---|
 | [INTEGRATION.md](docs/INTEGRATION.md) | inputs, outputs, factor semantics, consuming factors in a backend, new-robot checklist |
 | [TUNING.md](docs/TUNING.md) | bringing it up on a new robot: frames, time offsets, κ, degeneracy, Jetson |
-| [benchmarks.md](docs/benchmarks.md) | GrandTour, RTK-SLAM and simulation results, with methods and known losses |
+| [benchmarks.md](docs/benchmarks.md) | GrandTour, Hilti 2022, RTK-SLAM and simulation results, with methods and known losses |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | packages, the life of one scan, state machine, where to change what |
 | [DESIGN.md](docs/DESIGN.md) | the specification |
 | [DECISIONS.md](docs/DECISIONS.md) | design decisions and their reasons (the `D#` / `I#` ids cited in the code) |

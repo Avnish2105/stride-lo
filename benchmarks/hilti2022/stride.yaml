@@ -1,0 +1,26 @@
+# Hilti SLAM Challenge 2022 handheld rig (Hesai PandarXT-32 + Alphasense IMU), after the
+# hesai_xt32 preset:  lo_replay --robot default --sensor hesai_xt32 --config <this file>
+# Only rig facts live here; every tuning value stays at the defaults so the benchmark measures
+# the shipped algorithm. Extrinsics: calibration/calibration_files/lidar_calibration.yaml.
+stride_lo:
+  ros__parameters:
+    topics:
+      lidar: /hesai/pandar              # convert.py keeps the driver's own PointCloud2
+      imu: /imu                         # Alphasense (Bosch BMI085), ~400 Hz, m/s^2
+      joints: ""                        # handheld
+    frames:
+      base: imu                         # ground truth is given in the IMU frame
+      lidar: PandarXT-32
+      imu: imu
+    imu:
+      min_rate: 200.0
+    extrinsics:
+      source: params                    # the bags carry no /tf_static
+      # LiDAR in IMU: t (-0.001, -0.00855, 0.055), q (x y z w) = (0.7071068, -0.7071068, 0, 0):
+      # 180 deg about (1, -1, 0). The (w x y z) reading is refuted by the gyro check (205 rejects).
+      base_lidar: [-0.001, -0.00855, 0.055, 0.7071068, -0.7071068, 0.0, 0.0]
+      lidar_imu: [-0.00855, -0.001, 0.055, 0.7071068, -0.7071068, 0.0, 0.0]
+    self_filter:
+      # the rig itself and the operator's hands within ~0.6 m of the IMU (no joints: always on)
+      body_box: [-0.6, -0.6, -0.6, 0.6, 0.6, 0.6]
+      leg_box: [-0.6, -0.6, -0.6, 0.6, 0.6, 0.6]

@@ -40,6 +40,52 @@ are a small along-track scale bias in long featureless stretches (KAEB) and a sl
 degenerate platform (SBB-1). In both cases Σ was honest about the doubt, so these produced
 no false accepts.
 
+## Hilti SLAM Challenge 2022 (handheld Hesai XT32, 2 sequences)
+
+A spinning 32-ring LiDAR carried by hand: fast turns (median 16–20°/s, p95 66–87°/s) in a
+basement (Exp14) and a corridor with a gallery (Exp18), with 6-DoF ground truth. STRIDE runs with
+the `hesai_xt32` preset. Its rotation Σ terms were chosen on Exp14 and checked on Exp18, which was
+held out. Scripts, configs and fairness notes: [benchmarks/hilti2022](../benchmarks/hilti2022/).
+Measured 2026-12-10 on an i5-13450HX laptop.
+
+Front end (relative error over 0.1 s and 1 s where the method has its own estimate; `benchmark.py`
+tier A):
+
+| | STRIDE | FAST-LIO2 | KISS-ICP |
+|---|---|---|---|
+| Exp14: translation over 0.1 s / 1 s [mm] | **7.6** / **27.1** | 9.2 / 50.8 | 167 / 808 |
+| Exp14: rotation over 0.1 s / 1 s [°] | 0.45 / **0.66** | **0.41** / 1.15 | 4.0 / 17.2 |
+| Exp18: translation over 0.1 s / 1 s [mm] | **10.8** / **40.8** | 15.5 / 71.4 | 1188 / 6214 |
+| Exp18: rotation over 0.1 s / 1 s [°] | **0.44** / **1.10** | 0.54 / 1.54 | 7.1 / 48.9 |
+| Coverage (share of time with an own estimate) | 0.93 / 0.91 | 0.98 / 0.99 | 1.00 / 1.00 |
+
+Whole trajectory (tier C ATE, rigid alignment): FAST-LIO2 0.14 m / 0.22 m; STRIDE 0.28 m on Exp14
+and 6.6 m on Exp18; KISS-ICP 2.5 m / 5.6 m.
+
+STRIDE's Exp18 trajectory number reflects 3 LOSTs. After each one, a new factor chain starts, and
+a raw chained trajectory cannot connect the chains. In a graph with any other odometry source,
+the gaps are bridged, which is how STRIDE is meant to be used. FAST-LIO2 integrates the IMU
+through such moments.
+
+Covariance and integrity (STRIDE only):
+
+| | Exp14 (tuning) | Exp18 (hold-out) |
+|---|---|---|
+| Factors scored | 626 | 698 |
+| False accepts, GT-anchored rotation | 0 | 1 |
+| Mean NEES, GT-anchored rotation (6 = calibrated) | 0.93 | 1.05 |
+| False accepts, plain 10 Hz GT interpolation | 1 | 3 |
+| Availability | 0.94 | 0.89 |
+| Processing time median / p99 [ms] | 3.8 / 8.4 | 4.6 / 16.6 |
+
+With the Mid-360 rotation defaults, the anchored false accepts were 0 on Exp14 and 10 on Exp18
+(DECISIONS I67).
+
+The remaining Exp18 false accept is a real 1.1° roll error, confirmed by the gyro, at a moderate
+29°/s. It is listed rather than tuned away on the held-out sequence. The plain scores use
+interpolated 10 Hz ground truth, which during fast turns is off by more than a factor's own error.
+See the [benchmark README](../benchmarks/hilti2022/README.md#scoring-strides-covariance-here).
+
 ## RTK-SLAM (handheld Mid-360, surveyed checkpoints)
 
 The University of Stuttgart [RTK-SLAM dataset](https://rtk-slam-dataset.github.io/) (CC BY 4.0).

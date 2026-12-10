@@ -8,8 +8,9 @@
 //       [--requests-from /estimator/odometry_keyframe | --requests-imu /imu/data [--request-rate 10]]
 //       [--start S] [--duration S] [--arrival bag|stamp] [--verbose]
 // --arrival bag (default): message arrival = bag receive time; a scan is processed when the next
-// one arrives. --arrival stamp: arrival = sensor stamps, a scan arrives at its last point and is
-// processed once the IMU covers it (a following scan waits for that, for at most one scan).
+// one arrives. --arrival stamp: arrival = sensor stamps, a scan arrives at the end of its period (or
+// its last point, if later) and is processed once the IMU covers it (a following scan waits for that,
+// for at most one scan).
 //
 // Output bag (MCAP): /stride_lo/factor, /stride_lo/odometry, /stride_lo/node_request (requests
 // that were fed) and copies of /tf_static, the ground truth and FAST-LIO topics for evaluate.py.
@@ -471,7 +472,12 @@ int main(int argc, char ** argv)
         max_off = std::max(max_off, incoming.scan.points[i].offset_ns);
       }
       incoming.end = t0 + static_cast<stride::TimeNs>(max_off);
-      incoming.arrival = (a.arrival == "stamp") ? incoming.end : recv;
+      // --arrival stamp: a driver publishes when the revolution is complete, not at its last valid
+      // return. A spinning LiDAR's last return moves by milliseconds from scan to scan (no return
+      // at the end azimuth), which the clock-skew rule reads as an unstable clock (Hilti 2022:
+      // 102 of 740 scans rejected). Arrive at the nominal scan end, or later if points run over.
+      incoming.arrival = (a.arrival == "stamp") ?
+        std::max(incoming.end, t0 + stride::fromSec(cfg.scan.period)) : recv;
       incoming.full = true;
       if (a.arrival == "stamp" && pending.full) {
         // Bags logged at the scan START stamp (e.g. rosbags-converted ROS 1 bags) hold the next
