@@ -23,6 +23,9 @@ All notable changes to stride-lo are listed here. The format follows
   it, as fallback-seeded (`integrity.seed_dev_lo_check`, on by default). After a reject, the gyro
   limit grows with the gap Σ (`integrity.gyro_gap_scale`, needs `cov.gap_rot_deg_per_s` > 0).
   New synthetic fault `gyro_spike` in the fault suite.
+- A rejected scan re-bins the map when the voxel size has drifted (`voxel.rebin_on_reject`, on
+  by default): GrandTour chain breaks 3 -> 2. The fault suite also runs with the gap terms set.
+- `lo_replay --scan-log`: registration point count and orientation-rejected count.
 - `lo_replay --scan-log`: per-scan reject reason, state, chain id, and the solve's and seed's
   motion since the last accepted scan.
 - `stride_factor`: header-only, Eigen-only helpers to use a `LoFactor` in any estimator:

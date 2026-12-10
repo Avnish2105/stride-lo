@@ -91,6 +91,8 @@ void visitParams(Config & c, Visitor & v)
   v.number("voxel.initial", c.voxel.initial, 0.01, 5.0, "Base voxel before the first scan [m]");
   v.number("voxel.map_ratio", c.voxel.map_ratio, 0.05, 10.0, "Fine map voxel / v");
   v.number("voxel.coarse_ratio", c.voxel.coarse_ratio, 0.5, 50.0, "Coarse map voxel / v");
+  v.boolean("voxel.rebin_on_reject", c.voxel.rebin_on_reject,
+    "Also re-bin the map (resolution only, no new content) when a scan is rejected");
   v.number("voxel.rebin_threshold", c.voxel.rebin_threshold, 0.01, 10.0,
     "Re-bin the map when v drifts by this fraction");
 

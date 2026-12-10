@@ -103,6 +103,11 @@ struct Config
     double map_ratio = 0.5;                ///< fine map voxel = map_ratio * v (DECISIONS D7)
     double coarse_ratio = 4.0;             ///< coarse map voxel = coarse_ratio * v
     double rebin_threshold = 0.25;         ///< re-bin the map when v drifts by this fraction
+    /// Also re-bin when a scan is rejected. The re-bin otherwise runs only on map insertion,
+    /// so after a reject the map keeps its old resolution while v drifts on, and the inlier
+    /// share falls until a LOST rebuilds it (GrandTour ETH-3: v 0.10 -> 0.14 m). Changes the
+    /// map resolution only: no content from the rejected scan enters the map.
+    bool rebin_on_reject = true;           ///< on by default (DECISIONS I72)
   } voxel;
 
   struct Knn

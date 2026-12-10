@@ -355,7 +355,7 @@ int main(int argc, char ** argv)
         "guard_dev_deg,flags,reg_ms,extra_ms,map_ms,"
         // raw_t .. failed_submap above are long-map (I53) fields: 0 unless long_map.enable.
         // The columns below describe the main (local / persistent) map path.
-        "map_updated,voxel,gate,inlier_ratio,residual_rms,seed_dev_t,gyro_dev_deg,graph_dev_m,resolve,reject_reason,state,chain_id,step_dt,solve_rx,solve_ry,solve_rz,solve_tx,solve_ty,solve_tz,seed_rx,seed_ry,seed_rz,seed_tx,seed_ty,seed_tz\n");
+        "map_updated,voxel,gate,inlier_ratio,residual_rms,seed_dev_t,gyro_dev_deg,graph_dev_m,resolve,reject_reason,state,chain_id,step_dt,solve_rx,solve_ry,solve_rz,solve_tx,solve_ty,solve_tz,seed_rx,seed_ry,seed_rz,seed_tx,seed_ty,seed_tz,num_registration,orient_rejected\n");
     }
   }
   std::FILE * cloud_dump = a.cloud_dump.empty() ? nullptr : std::fopen(a.cloud_dump.c_str(), "wb");
@@ -371,7 +371,7 @@ int main(int argc, char ** argv)
       if (scan_log) {
         std::fprintf(scan_log, "%.6f,%s,%.3f,%.3f,%s,%d,%d,%.4g,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%d,%d,%d,%d,%zu,%.4f,%.4f,%.3f,%u,%.2f,%.2f,%.2f,"
           "%d,%.3f,%.3f,%.4f,%.4f,%.4f,%.3f,%.4f,%d,%s,%s,%" PRIu64 ",%.4f,"
-          "%.6f,%.6f,%.6f,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%.5f,%.5f,%.5f\n",
+          "%.6f,%.6f,%.6f,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%.5f,%.5f,%.5f,%d,%d\n",
           stride::toSec(r.t_ref), stride::toString(r.verdict), r.timings.total, r.timings.long_map,
           stride::toString(static_cast<stride::LongStatus>(r.long_status)), r.long_overlap, r.long_inliers,
           r.long_chi2, r.long_delta_raw.tail<3>().norm(), r.long_delta_raw.head<3>().norm() * stride::kRadToDeg,
@@ -385,7 +385,8 @@ int main(int argc, char ** argv)
           r.solve_step_base[0], r.solve_step_base[1], r.solve_step_base[2],
           r.solve_step_base[3], r.solve_step_base[4], r.solve_step_base[5],
           r.seed_step_base[0], r.seed_step_base[1], r.seed_step_base[2],
-          r.seed_step_base[3], r.seed_step_base[4], r.seed_step_base[5]);
+          r.seed_step_base[3], r.seed_step_base[4], r.seed_step_base[5],
+          r.num_registration, r.num_orientation_rejected);
       }
       if (first_scan_t < 0) {first_scan_t = r.t_ref;}
       const double rel = stride::toSec(r.t_ref - first_scan_t);

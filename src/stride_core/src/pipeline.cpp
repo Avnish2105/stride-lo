@@ -372,6 +372,7 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
   res_.timings.registration = msSince(t0);
   res_.iterations_coarse = a.iterations_coarse;
   res_.iterations_fine = a.iterations_fine;
+  res_.num_orientation_rejected = a.num_orientation_rejected;
   const double inlier_ratio = a.num_points ? static_cast<double>(a.num_inliers) / a.num_points : 0.0;
   res_.inlier_ratio = inlier_ratio;
   // the single-scan INIT map is sparse: hold it with half the tracking inlier threshold
@@ -554,6 +555,7 @@ void Pipeline::handleTracking(
   res_.timings.registration = msSince(t0);
   res_.iterations_coarse = a.iterations_coarse;
   res_.iterations_fine = a.iterations_fine;
+  res_.num_orientation_rejected = a.num_orientation_rejected;
   res_.gate = tau;
   res_.inlier_ratio = a.num_points ? static_cast<double>(a.num_inliers) / a.num_points : 0.0;
   res_.residual_rms = a.residual_rms;
@@ -578,6 +580,9 @@ void Pipeline::handleTracking(
   res_.timings.integrity = msSince(t0);
   res_.flags = v.flags;
   if (v.verdict == Verdict::REJECT) {
+    // resolution only (voxel.rebin_on_reject): the map otherwise stays at the old leaf while
+    // the scans' voxel drifts on, and the reject run cannot end on its own
+    if (cfg_.voxel.rebin_on_reject && map_.needsRebin(res_.voxel_size)) {map_.rebin(res_.voxel_size);}
     reject(v.reason, true);
     return;
   }

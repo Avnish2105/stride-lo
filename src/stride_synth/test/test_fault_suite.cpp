@@ -13,11 +13,16 @@ using namespace stride::synth;
 class FaultSuite : public ::testing::TestWithParam<std::string> {};
 
 namespace {
-void expectNoFalseAccepts(const std::string & name, bool lidar_only)
+void expectNoFalseAccepts(const std::string & name, bool lidar_only, bool gap_terms = false)
 {
   const Scenario sc = makeScenario(name, 1);
   Config cfg = syntheticConfig(sc, true);
   cfg.imu.enabled = !lidar_only;
+  if (gap_terms) {
+    // the GrandTour gap Σ terms (I46): activates the gap-scaled gyro limit (I71) everywhere
+    cfg.cov.gap_rot_deg_per_s = 5.0;
+    cfg.cov.gap_trans_per_s = 0.5;
+  }
   ASSERT_TRUE(validate(cfg).empty());
   RunOptions opt;
   const RunOutput out = runScenario(sc, cfg, opt);
@@ -36,6 +41,10 @@ void expectNoFalseAccepts(const std::string & name, bool lidar_only)
 TEST_P(FaultSuite, NoFalseAccepts) {expectNoFalseAccepts(GetParam(), false);}
 
 INSTANTIATE_TEST_SUITE_P(Design, FaultSuite, ::testing::ValuesIn(faultSuiteNames()));
+
+class FaultSuiteGapTerms : public ::testing::TestWithParam<std::string> {};
+TEST_P(FaultSuiteGapTerms, NoFalseAccepts) {expectNoFalseAccepts(GetParam(), false, true);}
+INSTANTIATE_TEST_SUITE_P(Design, FaultSuiteGapTerms, ::testing::ValuesIn(faultSuiteNames()));
 
 // The same faults seen by a 32-beam spinning LiDAR (PointCloud2-class sensors).
 std::vector<std::string> spinningFaultSuite()

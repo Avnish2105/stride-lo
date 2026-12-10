@@ -78,6 +78,8 @@ points about the base origin with that lever arm (DECISIONS I28).
   I46) on a real robot. Besides widening factors that span rejected scans, the rotation term lets
   the gyro check tolerate one bad gyro interval (an impact) after a reject instead of
   rejecting every later scan (`integrity.gyro_gap_scale`, I71). At 0 that does nothing.
+- Keep `voxel.rebin_on_reject` on (I72): after a reject the map is re-binned to the current
+  voxel size, so a size change at the reject does not keep the inlier share below its limit.
 - Point covariance shape (`knn.adaptive_gain` 10, `knn.adaptive_max` 0.1, I62): crisp planes keep
   `knn.plane_eps`, rough neighbourhoods (foliage, gravel, blobs) get up to `adaptive_max`. Too much
   rounding (cap 1.0) cost heading in structured scenes (ROOT-1 yaw slips); a global `plane_eps`

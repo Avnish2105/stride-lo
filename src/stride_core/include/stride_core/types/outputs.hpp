@@ -76,6 +76,7 @@ struct ScanResult
   int num_valid{0};
   int num_filtered{0};            ///< removed by the self-filter
   int num_registration{0};
+  int num_orientation_rejected{0};   ///< far-side normal rejections in the fine stage (debug)
   int num_line_points{0};     ///< removed as scan-line neighbourhoods (knn.line_ratio, I64)
   int iterations_coarse{0};
   int iterations_fine{0};

@@ -85,7 +85,7 @@ The 16 stride_core parameters a typical integration sets. Sensor presets (`confi
 
 ## Core: expert parameters
 
-The other 206. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
+The other 207. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
 
 ### `limits`
 
@@ -158,6 +158,7 @@ The other 206. Their defaults are the tuned, validated values; change one only w
 | `voxel.initial` | double | `0.3` | 0.01 … 5 | Base voxel before the first scan [m] |
 | `voxel.map_ratio` | double | `0.5` | 0.05 … 10 | Fine map voxel / v |
 | `voxel.coarse_ratio` | double | `4` | 0.5 … 50 | Coarse map voxel / v |
+| `voxel.rebin_on_reject` | bool | `true` |  | Also re-bin the map (resolution only, no new content) when a scan is rejected |
 | `voxel.rebin_threshold` | double | `0.25` | 0.01 … 10 | Re-bin the map when v drifts by this fraction |
 
 ### `knn`

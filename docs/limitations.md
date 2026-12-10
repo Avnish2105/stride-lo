@@ -30,7 +30,8 @@ please open an issue with a bag snippet, your config and `/diagnostics`.
 
 - **LOSTs.** With the default config, GrandTour has 5 LOSTs over 31 missions (ARC-3: 2; ETH-3,
   LEICA-2, SBB-1: 1 each), and Hilti Exp18 has 3. Checked against GT, two of them are correct
-  rejections (SBB-1, ARC-3 at 151.8 s). In the other three (ARC-3 at 529 s, ETH-3, LEICA-2),
+  rejections (SBB-1, ARC-3 at 151.8 s), and 2 of the 5 break the chain (ARC-3, LEICA-2). In the
+  other three (ARC-3 at 529 s, ETH-3, LEICA-2),
   STRIDE rejects registrations that were right: when the robot enters a new area, the share of
   points matching the map, or the fit residual, crosses its limit (`integrity.inlier_min`,
   `integrity.residual_ratio_max`). These limits also catch real mismatches, so they stay as they
