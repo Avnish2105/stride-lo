@@ -26,3 +26,16 @@ jobs:
         run: scripts/dc run --rm ci scripts/build.sh --sanitizer=${{ matrix.sanitizer }}
       - name: Test (${{ matrix.sanitizer }})
         run: scripts/dc run --rm ci scripts/test.sh --sanitizer=${{ matrix.sanitizer }}
+      # colcon shows only stderr; compiler errors (Ninja) and ctest/sanitizer reports go to
+      # stdout. Print them here so a failure is diagnosable from the job log.
+      - name: Failure details (${{ matrix.sanitizer }})
+        if: failure()
+        run: |
+          for f in log_${{ matrix.sanitizer }}/latest_build/*/stdout_stderr.log \
+                   log_${{ matrix.sanitizer }}/latest_test/*/stdout_stderr.log; do
+            [ -f "$f" ] || continue
+            grep -qE 'error:|FAILED|Failed|runtime error|Sanitizer|Errors while running' "$f" || continue
+            echo "::group::$f"
+            grep -nE -B3 -A25 'error:|\*\*\*Failed|FAILED|runtime error|==ERROR|WARNING: .*Sanitizer' "$f" | head -400
+            echo "::endgroup::"
+          done

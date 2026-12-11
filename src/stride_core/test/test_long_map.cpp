@@ -16,8 +16,15 @@
 #include "test_common.hpp"
 
 // ---- allocation counter (this test binary only)
+// Not in sanitizer builds (STRIDE_SANITIZER_BUILD): the sanitizers own operator new/delete
+// (ASan: alloc-dealloc-mismatch with their nothrow new; GCC + UBSan: -Wmismatched-new-delete).
+// The tests still run there; only the zero-allocation check is skipped.
 static std::atomic<long> g_allocs{0};
 static std::atomic<bool> g_count{false};
+#ifdef STRIDE_SANITIZER_BUILD
+constexpr bool kCountsAllocations = false;
+#else
+constexpr bool kCountsAllocations = true;
 void * operator new(std::size_t n)
 {
   if (g_count.load()) {++g_allocs;}
@@ -26,6 +33,7 @@ void * operator new(std::size_t n)
 }
 void operator delete(void * p) noexcept {std::free(p);}
 void operator delete(void * p, std::size_t) noexcept {std::free(p);}
+#endif
 
 using namespace stride;
 
@@ -192,7 +200,7 @@ TEST(LongMap, HorizonAndCapacityEvictWithoutAllocating)
     ASSERT_LE(lm.size(), 3000u);
   }
   g_count = false;
-  EXPECT_EQ(g_allocs.load(), 0);
+  if (kCountsAllocations) {EXPECT_EQ(g_allocs.load(), 0);}
   // nothing older than the horizon is left
   for (std::size_t i = 0; i < lm.size(); ++i) {
     EXPECT_GE(lm.voxels().infos[i].last_hit, 199 * kSec - 20 * kSec - 2 * kSec);

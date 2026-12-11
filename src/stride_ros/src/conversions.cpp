@@ -448,17 +448,20 @@ void toPointCloud2(const stride::RawScan & scan, const std::string & frame_id,
   msg.height = 1;
   msg.width = static_cast<std::uint32_t>(scan.size);
   msg.is_dense = false;
-  sensor_msgs::PointCloud2Iterator<float> x(msg, "x"), y(msg, "y"), z(msg, "z"), in(msg, "intensity");
-  sensor_msgs::PointCloud2Iterator<std::uint32_t> t(msg, "t");
-  sensor_msgs::PointCloud2Iterator<std::uint16_t> ring(msg, "ring");
-  for (std::size_t i = 0; i < scan.size; ++i, ++x, ++y, ++z, ++in, ++t, ++ring) {
+  // The layout is packed (22-byte points), so fields are written with memcpy: a typed
+  // iterator would bind misaligned float/uint32 references (undefined behaviour).
+  const auto off = [&msg](std::size_t k) {return msg.fields[k].offset;};
+  std::uint8_t * p = msg.data.data();
+  for (std::size_t i = 0; i < scan.size; ++i, p += msg.point_step) {
     const stride::RawPoint & r = scan.points[i];
-    *x = r.x;
-    *y = r.y;
-    *z = r.z;
-    *in = static_cast<float>(r.reflectivity);
-    *t = r.offset_ns;
-    *ring = r.line;
+    const float in = static_cast<float>(r.reflectivity);
+    const std::uint16_t ring = r.line;
+    std::memcpy(p + off(0), &r.x, 4);
+    std::memcpy(p + off(1), &r.y, 4);
+    std::memcpy(p + off(2), &r.z, 4);
+    std::memcpy(p + off(3), &in, 4);
+    std::memcpy(p + off(4), &r.offset_ns, 4);
+    std::memcpy(p + off(5), &ring, 2);
   }
 }
 

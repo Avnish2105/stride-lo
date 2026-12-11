@@ -35,5 +35,19 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Deploying needs GitHub Pages enabled with "GitHub Actions" as the source
+      # (Settings > Pages). Until it is, the build above still checks the docs and the
+      # deploy is skipped instead of failing.
+      - id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::GitHub Pages is not enabled for this repository; skipping the deploy."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - id: deployment
+        if: steps.pages.outputs.enabled == 'true'
         uses: actions/deploy-pages@v4
