@@ -141,6 +141,36 @@ ros2 run stride_tools bag_suite.py results BAG_DIR... --robot ROBOT --gt /ground
   robot estimator (a GT glitch) or STRIDE disagrees with both. Size `integrity.gyro_rot_max_deg`
   from the `gyro=` column on good scans (GrandTour p99 0.24–0.69°, limit 0.8°).
 
+### Recalibrating the covariance from a bag
+
+Every emitted covariance is a sum of terms, each a fixed matrix times a coefficient from the
+config. `bag_suite.py --sigma-terms` records those terms per factor (a `<bag>.sigma.bin` next to
+each output bag). With them, `sigma_calibrate.py` recomputes the NEES of every factor for any
+coefficients in milliseconds, so no new replay is needed per candidate:
+
+```bash
+ros2 run stride_tools bag_suite.py cal BAG_DIR... --robot ROBOT --config MY.yaml \
+    --gt /ground_truth/odom --keep --sigma-terms
+ros2 run stride_tools sigma_calibrate.py cal --config-values MY.yaml \
+    [--ref /robot/odom --ref-bags BAG_PARENT_DIR] --fit
+```
+
+- It prints mean NEES, per-direction p95, false accepts and the worst factors at the current
+  values, then (`--fit`) the most informative κ, `cov.floor_*` and `cov.rate_*` that keep
+  0 factors above 40, every factor below `--max-nees` (default 22, a margin for unseen data) and
+  per-direction p95 ≤ 3.84. Score other values with `--set key=value`.
+- `--ref` names an independent estimate in the input bags (e.g. the robot's own odometry). A
+  factor's NEES is then the smaller of its NEES against GT and against that estimate, so a GT
+  glitch the robot estimate does not share does not bind the fit. Without it, check the worst
+  factors by hand as above.
+- The rare-condition terms (gap, seed fallback, degenerate leak, weak directions, graph/witness
+  coverage, old-map guard) are not fitted: keep them as they are.
+- Fit on most bags, then score the rest with `--set` before adopting the values. Switching
+  `--sigma-terms` on does not change the output (same hash).
+- GrandTour (DECISIONS I73): mean NEES 0.73 → 1.33 at 0 STRIDE false accepts, with κ 31,
+  floor_trans 2.5 mm, rate_rot 0.065, rate_trans 0.225. The heavy tail (yaw during fast turns)
+  limits it: no setting with 0 false accepts reaches mean NEES 3.
+
 ## 5. Jetson Orin
 
 `src/stride_ros/scripts/orin_setup.sh` (nvpmodel MAXN, jetson_clocks, performance governor).

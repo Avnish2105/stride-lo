@@ -22,9 +22,12 @@ please open an issue with a bag snippet, your config and `/diagnostics`.
   0; Exp14: 0). Handheld spinning LiDAR at high rotation rates is the regime closest to the
   edge; a backend with a robust kernel (Huber/Cauchy) on the factors absorbs a single outlier
   like this.
-- **Σ is conservative on most data** (median mean NEES 0.63 on GrandTour, 6 would be exact).
-  A graph therefore under-weights STRIDE slightly. This is deliberate: under-confident is
-  safe, over-confident is not.
+- **Σ is conservative on most data** (GrandTour preset, recalibrated in I73: mean NEES 1.33,
+  median over missions 1.21; 6 would be exact). A graph therefore under-weights STRIDE
+  slightly. The limit is a heavy tail of real 0.1 s errors (single factors 28–36 mm off):
+  with every factor's NEES held under the false-accept threshold, a mean of about 2.4 is the
+  most this data allows. Under-confident is safe, over-confident is not. Other robots: refit
+  on your own ground-truth bag ([TUNING.md](TUNING.md#recalibrating-the-covariance-from-a-bag)).
 
 ## Availability
 

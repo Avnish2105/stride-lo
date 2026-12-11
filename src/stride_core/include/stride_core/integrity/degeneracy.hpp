@@ -20,6 +20,7 @@
 
 #include "stride_core/config/config.hpp"
 #include "stride_core/types/se3.hpp"
+#include "stride_core/types/sigma_terms.hpp"
 
 namespace stride {
 
@@ -50,7 +51,10 @@ int degenerateDirections(const DegeneracyInfo & d, std::array<Vec6, 3> & out);
 /// Registration covariance in the LiDAR frame (docs/DESIGN.md "Covariance model"):
 ///   kappa * sigma2 * H^-1 on observable directions, sigma 1 m / 0.5 rad on degenerate ones,
 ///   plus the floor diag(0.05 deg x3, 5 mm x3)^2.
+/// `terms` (debug, optional): also add its terms with unit coefficients (types/sigma_terms.hpp).
+/// The weak and leak terms are recorded even when their coefficient is 0, so a calibration
+/// can switch them on.
 Mat6 registrationCovariance(const Mat6 & H, const DegeneracyInfo & d, double sigma2,
-  const Config & cfg);
+  const Config & cfg, SigmaTerms * terms = nullptr);
 
 }  // namespace stride

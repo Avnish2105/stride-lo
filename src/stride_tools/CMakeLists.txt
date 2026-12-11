@@ -38,6 +38,7 @@ install(PROGRAMS
   scripts/fault_inject.py
   scripts/live_check.sh
   scripts/run_fault_suite.sh
+  scripts/sigma_calibrate.py
   scripts/soak.py
   scripts/time_offset.py
   scripts/to_tum.py

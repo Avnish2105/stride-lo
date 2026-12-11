@@ -342,6 +342,7 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
     residuals_.clear();
     startChain(t_ref);
     sm_.toTracking(t_ref);
+    terms_.clear();   // anchor: fixed variance (debug terms)
     const FrameRecord & rec = recordFrame(t_ref, T, Mat6::Identity() * kAnchorVariance);
     if (!emitter_.requestMode()) {emitter_.emitNewest(rec, cloud_, res_.voxel_size, res_.factors);}
     res_.pose_valid = true;
@@ -446,6 +447,7 @@ void Pipeline::finishInit(TimeNs t_ref, const SE3 & T_current)
   residuals_.clear();
   startChain(t_ref);
   sm_.toTracking(t_ref);
+  terms_.clear();   // anchor: fixed variance (debug terms)
   const FrameRecord & rec = recordFrame(t_ref, T_current, Mat6::Identity() * kAnchorVariance);
   if (!emitter_.requestMode()) {emitter_.emitNewest(rec, cloud_, res_.voxel_size, res_.factors);}
   res_.T_odom_lidar = T_align_ * T_current;
@@ -637,11 +639,15 @@ void Pipeline::handleTracking(
   // covariance (docs/DESIGN.md "Covariance model", DECISIONS I4)
   const double dof = std::max(1, a.num_inliers - 6);
   const double sigma2 = a.sum_weighted_maha / dof;
-  Mat6 cov_lidar = registrationCovariance(a.H, a.degeneracy, sigma2, cfg_);
+  // debug decomposition (types/sigma_terms.hpp): every step below is mirrored on terms_
+  const bool tm = sigma_terms_on_;
+  terms_.clear();
+  Mat6 cov_lidar = registrationCovariance(a.H, a.degeneracy, sigma2, cfg_, tm ? &terms_ : nullptr);
   if (v.flags & (flags::DESKEW_FALLBACK | flags::SENSOR_BLOCKED | flags::IMU_MISSING |
     flags::GYRO_GATE_DISABLED))
   {
     cov_lidar *= cfg_.cov.fallback_scale;
+    if (tm) {terms_.multiply(sigma_term::M_FALLBACK);}
   }
   // Deskew without the gyro (constant LO twist) cannot follow a trotting body's roll/pitch
   // oscillation inside a scan: 25-40 mrad rotation errors per factor on rough terrain with a
@@ -649,19 +655,31 @@ void Pipeline::handleTracking(
   if (v.flags & flags::DESKEW_FALLBACK) {
     const double s = cfg_.cov.fallback_rot_sigma;
     cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
+    if (tm) {terms_.addRot(sigma_term::FB_ROT, 1.0);}
   }
   if (v.flags & flags::LIDAR_ONLY) {
     cov_lidar *= cfg_.lidar_only.sigma_scale;
     const double s = cfg_.lidar_only.rot_sigma;
     cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
+    if (tm) {
+      terms_.multiply(sigma_term::M_LIDAR_ONLY);
+      terms_.addRot(sigma_term::LO_ROT, 1.0);
+    }
   }
   // Condition-dependent inflation (DECISIONS I46; defaults leave Σ unchanged).
   // LO-velocity translation seed although graph odometry is available: the fallback loop.
   if ((v.flags & flags::SEED_NO_GRAPH) && !graph_.empty()) {
     cov_lidar *= cfg_.cov.seed_fallback_scale;
+    if (tm) {terms_.multiply(sigma_term::M_SEED_FALLBACK);}
   }
   // Rotation during the scan: from LO's own registered step (not the gyro, hard rule 1),
   // as the angle per scan period.
+  if (tm && has_prev_) {   // recorded even with rate 0, so a calibration can switch it on
+    const double dt = std::max(toSec(t_ref - t_prev_), cfg_.scan.period);
+    const double theta = angleOf(T_prev_.inverse() * T) * cfg_.scan.period / dt;
+    terms_.addRot(sigma_term::RATE_R, theta * theta);
+    terms_.addTrans(sigma_term::RATE_T, theta * theta);
+  }
   if (has_prev_ && (cfg_.cov.rate_rot > 0.0 || cfg_.cov.rate_trans > 0.0)) {
     const double dt = std::max(toSec(t_ref - t_prev_), cfg_.scan.period);
     const double theta = angleOf(T_prev_.inverse() * T) * cfg_.scan.period / dt;
@@ -744,17 +762,24 @@ void Pipeline::handleTracking(
         resolved = true;
         T = r.T;
         const double dof_r = std::max(1, r.num_inliers - 6);
-        cov_lidar = registrationCovariance(r.H, r.degeneracy, r.sum_weighted_maha / dof_r, cfg_) *
-          cfg_.witness.resolve_sigma_scale;
+        if (tm) {terms_.clear();}
+        cov_lidar = registrationCovariance(r.H, r.degeneracy, r.sum_weighted_maha / dof_r, cfg_,
+          tm ? &terms_ : nullptr) * cfg_.witness.resolve_sigma_scale;
+        if (tm) {terms_.multiply(sigma_term::M_RESOLVE);}
         if (v.flags & (flags::DESKEW_FALLBACK | flags::SENSOR_BLOCKED | flags::IMU_MISSING |
           flags::GYRO_GATE_DISABLED))
         {
           cov_lidar *= cfg_.cov.fallback_scale;
+          if (tm) {terms_.multiply(sigma_term::M_FALLBACK);}
         }
         if (v.flags & flags::LIDAR_ONLY) {
           cov_lidar *= cfg_.lidar_only.sigma_scale;
           const double s = cfg_.lidar_only.rot_sigma;
           cov_lidar.topLeftCorner<3, 3>() += s * s * Mat3::Identity();
+          if (tm) {
+            terms_.multiply(sigma_term::M_LIDAR_ONLY);
+            terms_.addRot(sigma_term::LO_ROT, 1.0);
+          }
         }
       }
       res_.timings.extra_solves += msSince(tr);
@@ -763,10 +788,12 @@ void Pipeline::handleTracking(
       if (cover_t > 0.0) {
         const double st = cfg_.cov.graph_check_scale * cover_t;
         cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
+        if (tm) {terms_.addTrans(sigma_term::COVER_T, cover_t * cover_t);}
       }
       if (cover_r > 0.0) {
         const double sr = cfg_.cov.graph_check_scale * cover_r;
         cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+        if (tm) {terms_.addRot(sigma_term::COVER_R, cover_r * cover_r);}
       }
     }
     graph_inflated = cover_t > 0.0 || cover_r > 0.0;
@@ -790,6 +817,10 @@ void Pipeline::handleTracking(
       const double c = cfg_.cov.post_degenerate_scale *
         std::max(std::abs(u.dot(corr)), std::abs(u.dot(dev)));
       cov_lidar += c * c * u * u.transpose();
+      if (tm) {
+        const double c1 = std::max(std::abs(u.dot(corr)), std::abs(u.dot(dev)));
+        terms_.add(sigma_term::POSTDEG, 0, c1 * c1 * u * u.transpose());
+      }
       if (k == 0) {res_.post_degenerate_sigma = c;}
     }
   }
@@ -805,6 +836,13 @@ void Pipeline::handleTracking(
       cfg_.map.guard_scale * guard_r;
     cov_lidar.bottomRightCorner<3, 3>() += st * st * Mat3::Identity();
     cov_lidar.topLeftCorner<3, 3>() += sr * sr * Mat3::Identity();
+    if (tm && guard_failed) {
+      terms_.addTrans(sigma_term::GUARD_FAIL_T, 1.0);
+      terms_.addRot(sigma_term::GUARD_FAIL_R, 1.0);
+    } else if (tm) {
+      terms_.addTrans(sigma_term::GUARD_T, guard_t * guard_t);
+      terms_.addRot(sigma_term::GUARD_R, guard_r * guard_r);
+    }
   }
 
   // Long map (I53, opt-in): may move T by a checked, rate-limited correction. Only a clean
@@ -1135,6 +1173,12 @@ FrameRecord & Pipeline::recordFrame(TimeNs t_ref, const SE3 & T, const Mat6 & co
   FrameRecord & rec = emitter_.newRecord();
   rec.T_odom_lidar = T;
   rec.cov_lidar = cov_lidar;
+  // debug terms: the tracking path filled terms_; INIT / anchor frames carry their fixed variance
+  if (sigma_terms_on_) {
+    if (terms_.n == 0) {terms_.add(sigma_term::FIXED, 0, cov_lidar);}
+    rec.terms = terms_;
+    terms_.clear();
+  }
   rec.corr_rot = corr_rot_cum_;
   rec.corr_trans = corr_trans_cum_;
   rec.setMotion(res_.t_start, res_.t_end, t_ref, fromSec(cfg_.emit.request_tolerance), v_deskew_,

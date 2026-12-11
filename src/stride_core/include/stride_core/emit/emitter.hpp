@@ -21,11 +21,13 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 #include <vector>
 
 #include "stride_core/config/config.hpp"
 #include "stride_core/types/outputs.hpp"
 #include "stride_core/types/points.hpp"
+#include "stride_core/types/sigma_terms.hpp"
 #include "stride_core/util/key_set.hpp"
 
 namespace stride {
@@ -50,6 +52,7 @@ struct FrameRecord
   double corr_rot{0.0};                  ///< cumulative long-map correction up to this scan [rad]
   double corr_trans{0.0};                ///< ... [m] (0 when the long map is off, I53)
   bool answered{false};                  ///< a request was served from this scan (I12)
+  SigmaTerms terms;                      ///< debug: terms of cov_lidar (only with setSigmaTerms)
 
   /// Store the motion model the scan was deskewed with; `rotation(dt)` = LiDAR rotation at
   /// t_ref + dt relative to t_ref (Deskewer::rotationAt). Covers [t_s - tol, t_e + tol].
@@ -119,6 +122,13 @@ public:
   std::uint64_t anchors() const {return anchors_;}
   std::size_t pendingRequests() const {return num_requests_;}
 
+  // ---- debug: covariance terms of every emitted factor (types/sigma_terms.hpp)
+  /// Allocates the buffers on the first call with on = true (call before processing).
+  void setSigmaTerms(bool on);
+  bool sigmaTermsOn() const {return terms_on_;}
+  const SigmaTermsLog & sigmaTermsLog() const;
+  void clearSigmaTermsLog() {if (terms_log_) {terms_log_->clear();}}
+
 private:
   struct Frame
   {
@@ -159,6 +169,9 @@ private:
   KeySet last_voxels_;
   double last_voxel_size_{1.0};
   std::uint64_t received_{0}, answered_{0}, missed_{0}, dropped_{0}, factors_{0}, anchors_{0};
+  bool terms_on_{false};
+  std::unique_ptr<SigmaTermsLog> terms_log_;
+  std::unique_ptr<SigmaTerms> last_terms_, terms_j_, terms_f_;   ///< last_.cov's terms, scratch
 };
 
 }  // namespace stride

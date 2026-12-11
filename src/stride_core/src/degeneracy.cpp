@@ -100,7 +100,7 @@ int degenerateDirections(const DegeneracyInfo & d, std::array<Vec6, 3> & out)
 }
 
 Mat6 registrationCovariance(const Mat6 & H, const DegeneracyInfo & d, double sigma2,
-  const Config & cfg)
+  const Config & cfg, SigmaTerms * terms)
 {
   const Mat6 M = scaling(d.L);
   const Mat6 Hs = M * H * M;
@@ -116,11 +116,22 @@ Mat6 registrationCovariance(const Mat6 & H, const DegeneracyInfo & d, double sig
     const MatX6 I = MatX6::Identity(m, m);
     const MatX6 Ainv = ldlt.solve(I);
     Ss += cfg.cov.kappa * sigma2 * (Om * Ainv * Om.transpose());
+    if (terms) {terms->add(sigma_term::HESS, 0, M * (sigma2 * (Om * Ainv * Om.transpose())) * M);}
   }
   // weakly observed directions (lambda_min <= lambda < weak_lambda) partly keep the seed's error
   // (correspondences slide along them): add variance growing to weak_sigma^2 at lambda_min
   // (DECISIONS I31). Scaled units: metres, rotation at range L.
   const double lw = cfg.cov.weak_lambda, lm = cfg.degeneracy.lambda_min;
+  if (terms && lw > lm) {
+    for (int k = 0; k < 6; ++k) {
+      if (d.degenerate[k]) {continue;}
+      const double lam = std::max(d.eigenvalues[k], lm);
+      if (lam >= lw) {continue;}
+      const double f = (lw / lam - 1.0) / (lw / lm - 1.0);
+      const Vec6 v = d.V.col(k);
+      terms->add(sigma_term::WEAK, 0, M * (f * v * v.transpose()) * M);
+    }
+  }
   if (lw > lm && cfg.cov.weak_sigma > 0.0) {
     for (int k = 0; k < 6; ++k) {
       if (d.degenerate[k]) {continue;}
@@ -137,6 +148,10 @@ Mat6 registrationCovariance(const Mat6 & H, const DegeneracyInfo & d, double sig
     const double var = v.head<3>().squaredNorm() * s_rot * s_rot +
       v.tail<3>().squaredNorm() * s_trans * s_trans;
     Ss += var * v * v.transpose();
+    if (terms) {
+      terms->add(sigma_term::DEG, 0, M * (var * v * v.transpose()) * M);
+      terms->add(sigma_term::LEAK, 0, M * (var * (Mat6::Identity() - v * v.transpose())) * M);
+    }
     // the degenerate axis is itself estimated: a small misalignment moves part of its (large)
     // error into the other directions (GrandTour SBB-1: 1.3 m along x, NEES 155). Cover a cone.
     const double leak = cfg.cov.degenerate_leak;
@@ -150,6 +165,10 @@ Mat6 registrationCovariance(const Mat6 & H, const DegeneracyInfo & d, double sig
   for (int i = 0; i < 3; ++i) {
     S(i, i) += fr * fr;
     S(i + 3, i + 3) += ft * ft;
+  }
+  if (terms) {
+    terms->addRot(sigma_term::FLOOR_R, 1.0);
+    terms->addTrans(sigma_term::FLOOR_T, 1.0);
   }
   return 0.5 * (S + S.transpose());
 }

@@ -28,6 +28,7 @@ add_library(stride_core SHARED
   src/deskew.cpp
   src/downsample.cpp
   src/emitter.cpp
+  src/sigma_terms.cpp
   src/imu_buffer.cpp
   src/kinematics.cpp
   src/local_map.cpp

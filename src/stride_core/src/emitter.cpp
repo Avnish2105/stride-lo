@@ -173,6 +173,23 @@ double Emitter::overlap(const Cloud & cloud, const SE3 & T_odom_lidar) const
   return static_cast<double>(hit) / static_cast<double>(cloud.size());
 }
 
+void Emitter::setSigmaTerms(bool on)
+{
+  if (on && !terms_log_) {
+    terms_log_ = std::make_unique<SigmaTermsLog>();
+    last_terms_ = std::make_unique<SigmaTerms>();
+    terms_j_ = std::make_unique<SigmaTerms>();
+    terms_f_ = std::make_unique<SigmaTerms>();
+  }
+  terms_on_ = on;
+}
+
+const SigmaTermsLog & Emitter::sigmaTermsLog() const
+{
+  static const SigmaTermsLog kEmpty{};
+  return terms_log_ ? *terms_log_ : kEmpty;
+}
+
 bool Emitter::emitNewest(const FrameRecord & rec, const Cloud & cloud, double voxel, FactorList & out)
 {
   if (out.full()) {return false;}
@@ -192,6 +209,11 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
 
   FactorOut f = rec.attrs;
   const Mat6 Ad_dir = Ad_base_lidar_ * Ad_shift;
+  if (terms_on_) {
+    terms_j_->clear();
+    terms_j_->addTransformed(rec.terms, Ad_dir);
+    terms_f_->clear();
+  }
   for (int k = 0; k < f.num_degenerate; ++k) {
     const Vec6 db = Ad_dir * rec.attrs.degenerate_directions[static_cast<std::size_t>(k)];
     const double n = db.norm();
@@ -209,13 +231,20 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
     if (gap || last_.health != health::OK) {
       f.covariance = transportCovariance(f.T_ij.inverse(), last_.cov) + cov_base;
       if (gap) {f.flags |= flags::SPANS_GAP;}
+      if (terms_on_) {terms_f_->addTransformed(*last_terms_, adjointRT(f.T_ij.inverse()));}
     } else {
       f.covariance = cov_base;
     }
+    if (terms_on_) {terms_f_->addTransformed(*terms_j_, Mat6::Identity());}
     if (rec.recoveries > last_.recoveries) {f.flags |= flags::AFTER_RECOVERY;}
     // Across rejected scans / a recovery the frames were registered with seeds that crossed the
     // gap: grow Σ with the factor interval (DECISIONS I46; GrandTour: 9.6 % false accepts, up to
     // 1.4 m, under Σ_i + Σ_j alone). Default 0: unchanged.
+    if (terms_on_ && (f.flags & (flags::SPANS_GAP | flags::AFTER_RECOVERY))) {
+      const double span = toSec(t - last_.t);
+      terms_f_->addRot(sigma_term::GAP_R, span * span);
+      terms_f_->addTrans(sigma_term::GAP_T, span * span);
+    }
     if ((f.flags & (flags::SPANS_GAP | flags::AFTER_RECOVERY)) &&
       (gap_trans_per_s_ > 0.0 || gap_rot_per_s_ > 0.0))
     {
@@ -232,6 +261,12 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
       if (dr > 0.0 || dt > 0.0) {
         f.covariance.topLeftCorner<3, 3>() += long_cov_scale_ * dr * dr * Mat3::Identity();
         f.covariance.bottomRightCorner<3, 3>() += long_cov_scale_ * dt * dt * Mat3::Identity();
+        if (terms_on_) {
+          Mat6 m = Mat6::Zero();
+          m.topLeftCorner<3, 3>() = long_cov_scale_ * dr * dr * Mat3::Identity();
+          m.bottomRightCorner<3, 3>() = long_cov_scale_ * dt * dt * Mat3::Identity();
+          terms_f_->add(sigma_term::FIXED, 0, m);
+        }
       }
     }
     f.covariance = 0.5 * (f.covariance + f.covariance.transpose());
@@ -246,6 +281,17 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
     out.push(f);
     produced = true;
     ++factors_;
+    if (terms_on_) {
+      if (SigmaTermsRecord * r = terms_log_->next()) {
+        r->t_i = f.t_i;
+        r->t_j = f.t_j;
+        r->T_ij = f.T_ij;
+        r->flags = f.flags;
+        r->health = f.health;
+        r->covariance = f.covariance;
+        r->terms = *terms_f_;
+      }
+    }
   } else if (!last_.valid) {
     ++anchors_;
   }
@@ -253,6 +299,7 @@ bool Emitter::emitFrame(const FrameRecord & rec, TimeNs t, bool requested, Facto
   last_.t = t;
   last_.T_odom_base = T_odom_base;
   last_.cov = cov_base;
+  if (terms_on_) {*last_terms_ = *terms_j_;}
   last_.health = f.health;
   last_.corr_rot = rec.corr_rot;
   last_.corr_trans = rec.corr_trans;

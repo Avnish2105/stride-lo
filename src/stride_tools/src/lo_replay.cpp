@@ -69,6 +69,7 @@ struct Args
   std::string fastlio_topic = "/Odometry";
   bool verbose = false;
   std::string scan_log;   ///< per-scan CSV (timing + long-map decision)
+  std::string sigma_terms;   ///< binary covariance-term sidecar (calibration tooling)
   std::vector<std::string> witnesses;   ///< nav_msgs/Odometry topics fed as witness sources
   std::string cloud_dump; ///< binary dump of deskewed registration clouds (analysis only)
   double dump_from = 0.0, dump_to = -1.0;   ///< dump window [s from the first scan]
@@ -81,7 +82,7 @@ void usage()
     "          [--out DIR] [--config FILE]...\n"
     "          [--set name=value]... [--requests-from TOPIC | --requests-imu TOPIC [--request-rate HZ]]\n"
     "          [--request-latency S] [--start S] [--duration S] [--arrival bag|stamp] [--gt TOPIC]\n"
-    "          [--verbose] [--scan-log FILE] [--cloud-dump FILE [--dump-window S0:S1]]\n"
+    "          [--verbose] [--scan-log FILE] [--sigma-terms FILE] [--cloud-dump FILE [--dump-window S0:S1]]\n"
     "          [--witness TOPIC]...  (nav_msgs/Odometry feedback sources; set witness.count)\n"
     "  --cloud-dump FILE: per scan in the window (seconds from the first scan): t_ref, verdict,\n"
     "                     T_odom_lidar, T_odom_base (4x4 row-major doubles), n, n x float xyz\n"
@@ -135,6 +136,7 @@ int main(int argc, char ** argv)
     else if (s == "--gt") {a.gt_topic = next();}
     else if (s == "--verbose") {a.verbose = true;}
     else if (s == "--scan-log") {a.scan_log = next();}
+    else if (s == "--sigma-terms") {a.sigma_terms = next();}
     else if (s == "--cloud-dump") {a.cloud_dump = next();}
     else if (s == "--witness") {a.witnesses.push_back(next());}
     else if (s == "--dump-window") {
@@ -333,7 +335,53 @@ int main(int argc, char ** argv)
   rclcpp::SerializedMessage sm(4096);
   const auto wall0 = std::chrono::steady_clock::now();
 
+  // Covariance-term sidecar (debug, calibration): per emitted factor, little endian:
+  //   int64 t_i, int64 t_j [ns]; 7 x f64 T_ij (tx ty tz qx qy qz qw); u32 flags; u8 health;
+  //   21 x f64 covariance (upper triangle, row major); u8 n; n x (u8 id, u8 mult, 21 x f64)
+  std::FILE * sigma_out = nullptr;
+  if (!a.sigma_terms.empty()) {
+    sigma_out = std::fopen(a.sigma_terms.c_str(), "wb");
+    if (sigma_out) {
+      std::fwrite("STRSIG1\n", 1, 8, sigma_out);
+      pipeline.setSigmaTerms(true);
+    }
+  }
+  auto put_upper = [&](const stride::Mat6 & m) {
+      double u[21];
+      int k = 0;
+      for (int r = 0; r < 6; ++r) {
+        for (int c = r; c < 6; ++c) {u[k++] = m(r, c);}
+      }
+      std::fwrite(u, sizeof(double), 21, sigma_out);
+    };
+  auto drain_sigma_terms = [&]() {
+      if (!sigma_out) {return;}
+      const stride::SigmaTermsLog & lg = pipeline.sigmaTermsLog();
+      for (int i = 0; i < lg.size; ++i) {
+        const stride::SigmaTermsRecord & r = lg.items[static_cast<std::size_t>(i)];
+        const std::int64_t ts[2] = {r.t_i, r.t_j};
+        std::fwrite(ts, sizeof(std::int64_t), 2, sigma_out);
+        const Eigen::Vector3d tr = r.T_ij.translation();
+        const Eigen::Quaterniond q = r.T_ij.unit_quaternion();
+        const double pose[7] = {tr.x(), tr.y(), tr.z(), q.x(), q.y(), q.z(), q.w()};
+        std::fwrite(pose, sizeof(double), 7, sigma_out);
+        std::fwrite(&r.flags, sizeof(std::uint32_t), 1, sigma_out);
+        std::fwrite(&r.health, 1, 1, sigma_out);
+        put_upper(r.covariance);
+        const auto n = static_cast<std::uint8_t>(r.terms.n);
+        std::fwrite(&n, 1, 1, sigma_out);
+        for (int k = 0; k < r.terms.n; ++k) {
+          const auto j = static_cast<std::size_t>(k);
+          const std::uint8_t idm[2] = {r.terms.id[j], r.terms.mult[j]};
+          std::fwrite(idm, 1, 2, sigma_out);
+          put_upper(r.terms.M[j]);
+        }
+      }
+      pipeline.clearSigmaTermsLog();
+    };
+
   auto write_factors = [&](const stride::FactorList & list) {
+      drain_sigma_terms();
       for (const stride::FactorOut & f : list) {
         const auto m = stride_ros::toMsg(f);
         writer.write(m, "/stride_lo/factor", rclcpp::Time(f.t_j, RCL_ROS_TIME));
@@ -565,6 +613,15 @@ int main(int argc, char ** argv)
   if (inject_requests) {inject_until(std::numeric_limits<stride::TimeNs>::max() / 2);}
   writer.close();
   if (scan_log) {std::fclose(scan_log);}
+  if (sigma_out) {
+    drain_sigma_terms();
+    std::fclose(sigma_out);
+    const stride::SigmaTermsLog & lg = pipeline.sigmaTermsLog();
+    if (lg.dropped > 0) {
+      std::fprintf(stderr, "lo_replay: sigma terms: %" PRIu64 " records dropped (log full)\n",
+        lg.dropped);
+    }
+  }
   if (cloud_dump) {std::fclose(cloud_dump);}
   pipeline.updatePercentiles();
   auto whole_pct = [&](double p) {

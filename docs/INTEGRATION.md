@@ -227,7 +227,7 @@ void onFactor(const stride_msgs::msg::LoFactor & f) {
 Working references:
 - [`examples/minimal_backend`](../examples/minimal_backend): about 100 lines covering request publishing, chain tracking, node matching and conversion, with no solver. Copy it as the skeleton of a backend plugin. `scripts/check_consumer.sh` builds it out of tree and runs it against a bag.
 - [`src/stride_gtsam/src/lo_graph_demo.cpp`](../src/stride_gtsam/src/lo_graph_demo.cpp): the same, plus an iSAM2 graph, marginals, and chain-break and solver-failure handling.
-- [`src/stride_lio_example`](../src/stride_lio_example/README.md): a complete IMU + STRIDE backend (CombinedImuFactor between request nodes, STRIDE BetweenFactors, fixed-lag iSAM2; chain breaks bridged by the IMU), benchmarked on GrandTour (I51). Note its `cov_scale` 0.25: STRIDE's Σ is conservative by design (mean NEES ~1.3 on GrandTour), so a backend that weights it as is under-uses LO.
+- [`src/stride_lio_example`](../src/stride_lio_example/README.md): a complete IMU + STRIDE backend (CombinedImuFactor between request nodes, STRIDE BetweenFactors, fixed-lag iSAM2; chain breaks bridged by the IMU), benchmarked on GrandTour (I51). Use Σ as emitted (`cov_scale` 1): since the I73 recalibration of the GrandTour preset the backend is most accurate without rescaling (tier-C ATE 0.168 m at scale 1 against 0.212 m for the old Σ at its best scale of 0.25; 25 tuning missions).
 
 ### 5.3 Ceres or your own least squares
 
@@ -300,7 +300,7 @@ If your backend links a different GTSAM build, build `stride_gtsam` against *tha
    ```
 3. Keep `scan.time_quantum: 0` and start with `imu.time_offset: 0`. The non-zero values in `anymal_c.yaml` calibrate the ANYmal C Gazebo *simulator*, not real hardware.
 4. Self-filter: give a URDF (`self_filter.robot_description_topic` or `self_filter.urdf_file`) plus joints if the legs are in view. Otherwise set a `leg_box`.
-5. Record a bag with ground truth (mocap, RTK or a survey) and measure `imu.time_offset` with `stride_tools/scripts/time_offset.py`. Then tune `cov.kappa` and `degeneracy.lambda_min` per [TUNING.md](TUNING.md) with `bag_suite.py` / `evaluate.py`. Target: mean NEES 4–9 and 0 false accepts.
+5. Record a bag with ground truth (mocap, RTK or a survey) and measure `imu.time_offset` with `stride_tools/scripts/time_offset.py`. Then tune `degeneracy.lambda_min` per [TUNING.md](TUNING.md) with `bag_suite.py` / `evaluate.py`, and fit the covariance with `sigma_calibrate.py` ([TUNING.md](TUNING.md#recalibrating-the-covariance-from-a-bag)). Target: 0 false accepts first, then the highest mean NEES that keeps it (spec 4–9; GrandTour reached 1.33).
 6. On a Jetson, run `src/stride_ros/scripts/orin_setup.sh` and check timing (median ≤ 25 ms, p99 ≤ 50 ms) in `/diagnostics`.
 7. Keep your old odometry (FAST-LIO) behind a launch switch until the A/B on your own bags is done.
 
@@ -315,6 +315,8 @@ Validated (numbers and methods in [benchmarks.md](benchmarks.md)):
   - RTK-SLAM: handheld, with surveyed checkpoints.
 - **Simulated data.** 25 Gazebo runs of a trotting ANYmal C with an emulated Mid-360. 0 false
   accepts. Σ is conservative (mean NEES below 6), so a graph under-weights LO slightly but safely.
+  The GrandTour preset's Σ was refitted against ground truth (I73): mean NEES 0.73 → 1.33, still
+  0 STRIDE-caused false accepts, decisions unchanged.
 - **Synthetic scenarios and faults.** 13 synthetic scenarios and the fault suites give 0 false accepts.
 - **Stability.**
   - An 8 h soak keeps memory flat.

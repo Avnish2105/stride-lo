@@ -129,6 +129,13 @@ public:
   const Extrinsics & extrinsics() const {return ext_;}
   bool justLost() const {return just_lost_;}
 
+  /// Debug (calibration tooling): record every emitted factor's covariance terms
+  /// (types/sigma_terms.hpp). Never changes a decision or an output. Off by default.
+  void setSigmaTerms(bool on) {sigma_terms_on_ = on; emitter_.setSigmaTerms(on);}
+  /// Records of the factors emitted since the last clearSigmaTermsLog().
+  const SigmaTermsLog & sigmaTermsLog() const {return emitter_.sigmaTermsLog();}
+  void clearSigmaTermsLog() {emitter_.clearSigmaTermsLog();}
+
 private:
   struct Verdicts
   {
@@ -235,6 +242,8 @@ private:
   Vec3 v_deskew_{Vec3::Zero()};  ///< velocity the current scan was deskewed with
   ScanResult res_;
   FactorList late_;
+  bool sigma_terms_on_{false};
+  SigmaTerms terms_;              ///< debug: terms of the scan being processed
   Diagnostics diag_;
 };
 

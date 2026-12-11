@@ -31,7 +31,7 @@ can reject a match or widen Σ. They never enter the factor's value.
 | Missions diverged (ATE > 10 m) | 0 | 4 |
 | Median translation error over 0.1 s | 5.8 mm | 11.3 mm |
 | STRIDE-caused false accepts | 0 | – |
-| Mean NEES (median over missions, 6-DoF; 6 = perfectly calibrated) | 0.63 (conservative) | – |
+| Mean NEES (median over missions, 6-DoF; 6 = perfectly calibrated) | 1.21 (conservative; 0.63 before the I73 recalibration) | – |
 
 The ratio and the win count use the 27 missions where FAST-LIO2 does not diverge.
 

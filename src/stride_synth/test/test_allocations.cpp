@@ -53,6 +53,7 @@ public:
     const bool count = ++scans_ > 80;   // warm-up: INIT, first map, OpenMP team creation
     if (count) {g_counting = true;}
     const ScanResult & r = p_.process(scan, arrival);
+    p_.clearSigmaTermsLog();
     if (count) {
       g_counting = false;
       if (r.verdict != Verdict::REJECT) {++measured_;}
@@ -67,7 +68,7 @@ private:
 }  // namespace
 
 namespace {
-void expectNoAllocations(const std::string & scenario, bool lidar_only = false)
+void expectNoAllocations(const std::string & scenario, bool lidar_only = false, bool terms = false)
 {
   const Scenario sc = makeScenario(scenario, 4);
   Config cfg = syntheticConfig(sc, true);
@@ -75,6 +76,7 @@ void expectNoAllocations(const std::string & scenario, bool lidar_only = false)
   Simulator sim(sc);
   auto kin = std::make_shared<KinematicModel>(sim.robot().model());
   Pipeline pipeline(cfg, extrinsicsFromConfig(cfg), kin);
+  pipeline.setSigmaTerms(terms);
   CountingSink sink(pipeline);
   g_allocs = 0;
   sim.run(sink, 25.0);
@@ -96,4 +98,9 @@ TEST(Allocations, SpinningLidarDoesNotAllocateAfterWarmUp)
 TEST(Allocations, LidarOnlyDoesNotAllocateAfterWarmUp)
 {
   expectNoAllocations("crowd", true);
+}
+
+TEST(Allocations, SigmaTermsRecordingDoesNotAllocate)
+{
+  expectNoAllocations("crowd", false, true);   // debug decomposition (types/sigma_terms.hpp)
 }

@@ -87,7 +87,9 @@ default. Current STRIDE-alone numbers are in [docs/benchmarks.md](../../docs/ben
 
 The defaults are FAST-LIO-like and are **not** the best setting on ANYmal + Mid-360. The
 accelerometer has 0.15-0.45 m/s² low-frequency errors during locomotion (vibration at a 200 Hz
-output rate) and clips at ±4 g on rough terrain; STRIDE's Σ is conservative (mean NEES ~1.3).
+output rate) and clips at ±4 g on rough terrain; STRIDE's Σ was conservative then (mean NEES ~1.3;
+the table below predates the I73 recalibration, after which `--cov-scale 1` is best: tier-C ATE
+0.168 m vs 0.212 m for the old Σ at 0.25, 25 tuning missions).
 A tightly weighted accelerometer (or tight legs) therefore pulls the translation away from the
 better LO chain. Selected on 25 tuning missions, confirmed on
 6 held out, scored on all 31 clean-GT missions (medians; raw ATE = rigid Umeyama; bridged ATE = STRIDE's gaps
