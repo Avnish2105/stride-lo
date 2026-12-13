@@ -61,9 +61,10 @@ bool BiasEstimator::update(bool still, TimeNs t0, TimeNs t1, const ImuBuffer * i
     if (count_ >= 10) {
       const Vec3 mean_gyro = sum_gyro_ / static_cast<double>(count_);
       const Vec3 mean_acc = sum_acc_ / static_cast<double>(count_);
-      if (!calibrated_) {
+      if (!calibrated_ || from_motion_) {
         bias_ = mean_gyro;
         calibrated_ = true;
+        from_motion_ = false;
       } else {
         bias_ = (1.0 - cfg_.bias_alpha) * bias_ + cfg_.bias_alpha * mean_gyro;
       }

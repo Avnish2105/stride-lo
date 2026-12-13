@@ -30,12 +30,13 @@ public:
   std::uint64_t updates() const {return updates_;}
   /// For a warm restart of a new process (not used by default).
   void setBias(const Vec3 & b) {bias_ = b; calibrated_ = true;}
-  /// Bias and gravity estimated from motion at a cold INIT (MotionBias, DECISIONS I76). Later
-  /// standstill windows refine them as usual (bias_alpha).
+  /// Bias and gravity estimated from motion at a cold INIT (MotionBias, DECISIONS I76). The
+  /// first standstill window after it replaces the bias (I79); later ones blend (bias_alpha).
   void setFromMotion(const Vec3 & b, const Vec3 * gravity_up)
   {
     bias_ = b;
     calibrated_ = true;
+    from_motion_ = true;
     if (gravity_up) {
       gravity_up_ = *gravity_up;
       has_gravity_ = true;
@@ -56,6 +57,7 @@ private:
   Vec3 sum_acc_{Vec3::Zero()};
   int count_{0};
   bool calibrated_{false};
+  bool from_motion_{false};   ///< the bias is a motion estimate, not yet replaced at a standstill
   bool has_gravity_{false};
   Vec3 bias_{Vec3::Zero()};
   Vec3 gravity_up_{Vec3::UnitZ()};

@@ -386,7 +386,9 @@ void visitParams(Config & c, Visitor & v)
     "Weight of a new standstill window");
   v.boolean("standstill.use_joints", c.standstill.use_joints, "Use joint velocities");
   v.number("init.moving_after", c.init.moving_after, 0.0, 600.0,
-    "Cold INIT from motion after this long without a still scan (0 = off) [s]");
+    "Cold INIT from motion after this long without a still stretch (0 = off) [s]");
+  v.number("init.moving_restart", c.init.moving_restart, 0.0, 10.0,
+    "Still stretch that restarts the moving_after clock (0 = any still scan) [s]");
   v.number("init.moving_window", c.init.moving_window, 0.3, 30.0, "Motion window for bias and gravity [s]");
   v.number("init.moving_bias_tol", c.init.moving_bias_tol, 1e-5, 1.0,
     "Max bias difference of the two motion-window halves [rad/s]");

@@ -85,7 +85,7 @@ The 16 stride_core parameters a typical integration sets. Sensor presets (`confi
 
 ## Core: expert parameters
 
-The other 215. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
+The other 216. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
 
 ### `limits`
 
@@ -428,7 +428,8 @@ The other 215. Their defaults are the tuned, validated values; change one only w
 
 | Parameter | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `init.moving_after` | double | `2` | 0 … 600 | Cold INIT from motion after this long without a still scan (0 = off) [s] |
+| `init.moving_after` | double | `2` | 0 … 600 | Cold INIT from motion after this long without a still stretch (0 = off) [s] |
+| `init.moving_restart` | double | `0.5` | 0 … 10 | Still stretch that restarts the moving_after clock (0 = any still scan) [s] |
 | `init.moving_window` | double | `1.5` | 0.3 … 30 | Motion window for bias and gravity [s] |
 | `init.moving_bias_tol` | double | `0.005` | 1e-05 … 1 | Max bias difference of the two motion-window halves [rad/s] |
 <!-- END GENERATED -->

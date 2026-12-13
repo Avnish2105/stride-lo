@@ -376,6 +376,11 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
       kept = a.converged && a.numerical_ok && !a.blowup && a.num_points > 0 &&
         ratio >= cfg_.recovery.keep_map_inlier_scale * cfg_.integrity.inlier_min &&
         (med <= 0.0 || a.residual_rms <= cfg_.integrity.residual_ratio_max * med);
+      ++diag_.reinit_place_attempts;
+      diag_.reinit_place_inlier_ratio = ratio;
+      diag_.reinit_place_inlier_needed = cfg_.recovery.keep_map_inlier_scale * cfg_.integrity.inlier_min;
+      diag_.reinit_place_residual_ratio = med > 0.0 ? a.residual_rms / med : 0.0;
+      diag_.reinit_place_converged = a.converged && a.numerical_ok && !a.blowup;
       if (kept) {T = a.T;}
     }
     last_reinit_kept_ = kept;
@@ -421,6 +426,7 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
     has_prev_ = true;
     init_map_built_ = true;
     init_start_ = t_ref;
+    init_still_run_ = false;
     motion_bias_.reset();
     bias_.closeWindow();
     res_.map_updated = true;
@@ -439,8 +445,9 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
   const bool use_imu = cfg_.imu.enabled && imu_usable;
   // Cold INIT while moving (DECISIONS I76): after init.moving_after without a standstill, the
   // INIT map follows the robot and bias + gravity come from motion. Before that, as before.
-  // The clock restarts at every still scan (I78), so a pause before a transient (settling,
-  // standing up) does not start a moving INIT inside it.
+  // A still stretch of init.moving_restart restarts the clock (I78/I79), so a pause before a
+  // transient (settling, standing up) does not start a moving INIT inside it, while the single
+  // still scans of a slow walk do not hold it off.
   bool moving = cfg_.init.moving_after > 0.0 &&
     toSec(t_ref - init_start_) >= cfg_.init.moving_after;
   // the single-scan INIT map is sparse: hold it with half the tracking inlier threshold
@@ -449,6 +456,7 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
   {
     if (use_imu && cfg_.init.moving_after > 0.0) {motion_bias_.skipStep(t_prev_, t_ref, imu_);}
     if (moving) {lo_vel_.valid = false;}
+    init_still_run_ = false;
     // the robot moved away from the INIT map: start the INIT map again from this scan
     map_.reset(res_.voxel_size);
     map_.insert(cloud_, SE3(), t_ref);
@@ -465,10 +473,20 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
   const bool still = lo_still && jointsStillAt(joints_, cfg_, t_ref) &&
     gyroStillAt(imu_, cfg_, bias_.bias(), t_ref);
   bool ready = bias_.update(still, t_prev_, t_ref, use_imu ? &imu_ : nullptr, T);
-  if (still && cfg_.init.moving_after > 0.0) {
-    init_start_ = t_ref;
-    motion_bias_.reset();
-    moving = false;
+  if (cfg_.init.moving_after > 0.0) {
+    if (!still) {
+      init_still_run_ = false;
+    } else {
+      if (!init_still_run_) {
+        init_still_run_ = true;
+        init_still_from_ = t_prev_;   // the stretch starts with this scan's step
+      }
+      if (toSec(t_ref - init_still_from_) >= cfg_.init.moving_restart) {
+        init_start_ = t_ref;
+        motion_bias_.reset();
+        moving = false;
+      }
+    }
   }
   // densify the INIT map while standing (the robot is still, poses are consistent). Not while
   // moving: those scans are deskewed before the bias is known, and a persistent map would keep

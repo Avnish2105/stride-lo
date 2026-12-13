@@ -115,3 +115,33 @@ TEST(MotionBias, InconsistentWindowIsNotUsed)
   EXPECT_GT(r.t_done, 1.7);
   EXPECT_LT((r.bias - b).norm(), 1e-3) << r.bias.transpose();
 }
+
+TEST(MotionBias, FirstStandstillReplacesAMotionBias)
+{
+  // I79: after a moving INIT the first standstill window replaces the bias; later ones blend.
+  Config cfg;
+  ImuBuffer imu(cfg);
+  BiasEstimator be(cfg);
+  const Vec3 b_true(0.004, -0.003, 0.002);
+  for (double t = 0.0; t <= 6.0; t += 0.005) {
+    ImuSample s;
+    s.t = fromSec(t);
+    s.gyro = b_true;
+    s.acc = Vec3(0.0, 0.0, 9.81);
+    imu.push(s);
+  }
+  const Vec3 b_motion(0.010, 0.0, 0.0);   // an off motion estimate
+  be.setFromMotion(b_motion, nullptr);
+  auto standstill = [&](double from, double to) {
+    for (double t = from; t + 0.1 <= to + 1e-9; t += 0.1) {
+      be.update(true, fromSec(t), fromSec(t + 0.1), &imu, SE3());
+    }
+    be.closeWindow();
+  };
+  standstill(0.0, 1.1);   // one window (min_duration 1 s)
+  EXPECT_LT((be.bias() - b_true).norm(), 1e-6) << "replaced, not blended with the motion bias";
+  be.setBias(b_motion);   // a tracking-time bias: the next standstill blends (bias_alpha)
+  standstill(2.0, 3.1);
+  const Vec3 blended = (1.0 - cfg.standstill.bias_alpha) * b_motion + cfg.standstill.bias_alpha * b_true;
+  EXPECT_LT((be.bias() - blended).norm(), 1e-6);
+}

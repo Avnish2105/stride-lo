@@ -573,6 +573,11 @@ void LoNode::diagnose(diagnostic_updater::DiagnosticStatusWrapper & stat)
   stat.add("recoveries", d.recoveries);
   stat.add("chain_breaks", d.chain_breaks);
   stat.add("reinit_kept", d.reinit_kept);
+  stat.add("reinit_place_attempts", d.reinit_place_attempts);
+  stat.add("reinit_place_inlier_ratio", d.reinit_place_inlier_ratio);
+  stat.add("reinit_place_inlier_needed", d.reinit_place_inlier_needed);
+  stat.add("reinit_place_residual_ratio", d.reinit_place_residual_ratio);
+  stat.add("reinit_place_converged", d.reinit_place_converged);
   stat.add("moving_init", d.moving_init);
   stat.add("timing_median_ms", d.timing_median_ms);
   stat.add("timing_p99_ms", d.timing_p99_ms);

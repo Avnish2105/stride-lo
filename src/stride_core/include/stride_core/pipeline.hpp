@@ -61,6 +61,11 @@ struct Diagnostics
   bool bias_calibrated{false};
   bool moving_init{false};       ///< the cold INIT finished from motion (I76)
   std::uint64_t reinit_kept{0};  ///< re-INITs placed against the kept map (I77)
+  std::uint64_t reinit_place_attempts{0};   ///< kept-map placement solves (I77)
+  double reinit_place_inlier_ratio{-1.0};   ///< last placement solve: inlier share (-1: none)
+  double reinit_place_inlier_needed{-1.0};  ///< keep_map_inlier_scale * integrity.inlier_min
+  double reinit_place_residual_ratio{-1.0}; ///< last placement: residual rms / tracking median (0: no median)
+  bool reinit_place_converged{false};       ///< last placement solve converged without blow-up
   double timing_median_ms{0}, timing_p99_ms{0}, timing_max_ms{0};
   StageTimings last_timings;
   std::uint32_t last_flags{0};
@@ -228,7 +233,9 @@ private:
   SE3 gate_anchor_T_;
   Mat3 gate_unobs_{Mat3::Zero()};  ///< sum of n n^T, degenerate translation directions in the window
   bool init_map_built_{false};
-  TimeNs init_start_{0};         ///< first scan of the cold INIT, or its last still scan (I78)
+  TimeNs init_start_{0};         ///< first scan of the cold INIT, or its last still stretch (I78)
+  TimeNs init_still_from_{0};    ///< start of the current still stretch in INIT
+  bool init_still_run_{false};   ///< INIT is in a still stretch
   bool last_reinit_kept_{false};  ///< the last re-INIT kept the map (I77)
   std::uint64_t tracked_at_reinit_{0};   ///< accepted + degraded scans at that re-INIT
   bool warm_init_{false};        ///< next INIT is a warm restart (DECISIONS D3)
