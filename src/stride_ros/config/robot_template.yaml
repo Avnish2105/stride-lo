@@ -11,7 +11,9 @@ stride_lo:
       imu: /livox/imu                   # REQUIRED gyro for deskew + seed (Mid-360 internal is fine)
       joints: ""                        # sensor_msgs/JointState for the leg self-filter; "" = off
       graph_odom: ""                    # nav_msgs/Odometry of YOUR backend (translation seed only;
-                                        # gated, never trusted, DECISIONS I26); "" = LO's own velocity
+                                        # gated, never trusted, DECISIONS I26); "" = LO's own velocity.
+                                        # If it is NOT your backend but an independent estimator
+                                        # (the robot's leg odometry), set witness.graph_independent: true
       node_request: ""                  # set by the launch arg requests:=true, or your own topic
       ptp_offset: ""                    # std_msgs/Float64 PTP offset [s]; "" = off
 

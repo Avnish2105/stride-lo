@@ -49,6 +49,8 @@ void visitParams(Config & c, Visitor & v)
   v.number("witness.resolve_sigma_scale", c.witness.resolve_sigma_scale, 1.0, 1000.0, "Re-solve Σ scale");
   v.integer("witness.resolve_max_degenerate", c.witness.resolve_max_degenerate, 0, 6,
     "Re-solve: unobservable directions allowed");
+  v.boolean("witness.graph_independent", c.witness.graph_independent,
+    "Graph odometry is independent of STRIDE (may start a re-solve, I75)");
   v.integer("limits.request_buffer", c.limits.request_buffer, 4, 10000, "Pending node requests");
   v.integer("limits.frame_records", c.limits.frame_records, 2, 16,
     "Accepted scans kept to answer node requests that arrive after their scan");

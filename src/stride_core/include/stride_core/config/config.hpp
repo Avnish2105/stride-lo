@@ -55,6 +55,11 @@ struct Config
     double resolve_min_inliers = 0.3;                ///< share of points that must support it
     double resolve_sigma_scale = 4.0;                ///< Σ multiplier of an accepted re-solve
     int resolve_max_degenerate = 1;                  ///< unobservable directions allowed
+    /// Graph odometry (topics.graph_odom) is independent of STRIDE's factors (DECISIONS I75).
+    /// false (default): it is the backend that consumes the factors, so it may seed and widen Σ
+    /// but never starts a re-solve (its drift would come back as STRIDE's pose). true: e.g. the
+    /// robot's own leg/IMU estimator, which may start a re-solve like any witness.
+    bool graph_independent = false;
   } witness;
 
   struct Threads

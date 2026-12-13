@@ -6,6 +6,8 @@
 // wrong factor.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,8 +27,10 @@ struct WitnessFeed
   const Scenario & sc;
   Vec3 bias_v{Vec3::Zero()};
   bool broken{false};
+  bool as_graph{false};                ///< feed graph odometry (addGraphOdom) instead of witness 0
+  double slip_from{0.0};               ///< the slip starts here [s] (after INIT for a graph feed)
   double next{0.0};
-  SE3 W{}, P{};
+  SE3 W{}, P{}, Wp{};
   void operator()(Pipeline & p, const ScanResult & r)
   {
     const double until = toSec(r.t_ref) + 0.3;
@@ -35,13 +39,25 @@ struct WitnessFeed
       if (broken) {
         W = Pn * SE3(SO3(), bias_v * next);
       } else {
-        W = next == 0.0 ? Pn : W * (P.inverse() * Pn) * SE3(SO3(), bias_v * 0.01);
+        W = next == 0.0 ? Pn : W * (P.inverse() * Pn) *
+          SE3(SO3(), next >= slip_from ? Vec3(bias_v * 0.01) : Vec3::Zero());
       }
-      P = Pn;
       GraphOdomSample s;
       s.t = fromSec(next);
       s.T_odom_base = W;
-      p.addWitness(0, s);
+      if (as_graph) {
+        // body twist of the fed stream (backward difference over the 0.01 s step)
+        if (next > 0.0) {
+          const Vec6 xi = logRT(Wp.inverse() * W) / 0.01;
+          s.w_base = xi.head<3>();
+          s.v_base = xi.tail<3>();
+        }
+        p.addGraphOdom(s);
+      } else {
+        p.addWitness(0, s);
+      }
+      P = Pn;
+      Wp = W;
     }
   }
 };
@@ -162,4 +178,56 @@ TEST(MovingObjectSim, TruthfulWitnessInAStaticSceneChangesNothing)
   print("room, truthful witness + re-solve", on);
   EXPECT_EQ(on.out.metrics.false_accepts, 0);
   EXPECT_LE(on.attempted, static_cast<int>(on.poses.size()) / 50);
+}
+
+/// Max |x| difference (the corridor axis, output frame) between two runs, over common poses.
+static double maxAlongCorridor(const MRun & a, const MRun & b)
+{
+  double m = 0.0;
+  const std::size_t n = std::min(a.poses.size(), b.poses.size());
+  for (std::size_t i = 0; i < n; ++i) {
+    m = std::max(m, std::abs(a.poses[i].translation().x() - b.poses[i].translation().x()));
+  }
+  return m;
+}
+
+// DECISIONS I75: along an axis LiDAR cannot see, a re-solve keeps LiDAR's own value, not the
+// witness's. A witness slipping 8 cm per scan along a featureless corridor must not drag the pose.
+TEST(MovingObjectSim, CorridorReSolveKeepsLidarAlongTheWeakAxis)
+{
+  const Scenario sc = makeScenario("corridor", 1);
+  const MRun ref = run(sc, witnessConfig(sc, true), nullptr);
+  WitnessFeed feed{sc, Vec3(0.8, 0.0, 0.0)};
+  const MRun on = run(sc, witnessConfig(sc, true), &feed);
+  print("corridor, no witness", ref);
+  print("corridor, slipping witness + re-solve", on);
+  const double dx = maxAlongCorridor(ref, on);
+  std::printf("   max |dx| vs no witness: %.3f m\n", dx);
+  EXPECT_EQ(on.out.metrics.false_accepts, 0);
+  // Before I75 the re-solve took the witness's x: 57.8 m off. Now only the two runs'
+  // dead-reckoning of the unobservable axis differs (~2.2 m over the 44 m route).
+  EXPECT_LT(dx, 5.0);
+}
+
+// DECISIONS I75: graph odometry that consumes STRIDE's factors (the default) never starts a
+// re-solve; declared independent, it may.
+TEST(MovingObjectSim, ConsumerGraphNeverStartsAReSolve)
+{
+  const Scenario sc = makeScenario("corridor", 1);
+  for (const bool independent : {false, true}) {
+    Config c = witnessConfig(sc, true);
+    c.witness.count = 0;
+    c.witness.graph_independent = independent;
+    WitnessFeed feed{sc, Vec3(0.8, 0.0, 0.0)};
+    feed.as_graph = true;
+    feed.slip_from = 4.0;   // a graph slipping during the standstill would hold INIT off
+    const MRun r = run(sc, c, &feed);
+    print(independent ? "corridor, independent slipping graph" : "corridor, consumer slipping graph", r);
+    EXPECT_EQ(r.out.metrics.false_accepts, 0);
+    if (independent) {
+      EXPECT_GT(r.attempted, 0);
+    } else {
+      EXPECT_EQ(r.attempted, 0);
+    }
+  }
 }

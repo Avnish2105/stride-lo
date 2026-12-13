@@ -85,7 +85,7 @@ The 16 stride_core parameters a typical integration sets. Sensor presets (`confi
 
 ## Core: expert parameters
 
-The other 208. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
+The other 209. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
 
 ### `limits`
 
@@ -118,6 +118,7 @@ The other 208. Their defaults are the tuned, validated values; change one only w
 | `witness.resolve_min_inliers` | double | `0.3` | 0 … 1 | Re-solve min inlier share |
 | `witness.resolve_sigma_scale` | double | `4` | 1 … 1000 | Re-solve Σ scale |
 | `witness.resolve_max_degenerate` | int | `1` | 0 … 6 | Re-solve: unobservable directions allowed |
+| `witness.graph_independent` | bool | `false` |  | Graph odometry is independent of STRIDE (may start a re-solve, I75) |
 
 ### `scan`
 

@@ -58,6 +58,10 @@ stride_lo:
       # graph_check_min: I49 tuned 0.06 m here (FA 11 -> 5). Since I60 the stride_core default 0.04 m /
       # 0.4 deg applies: it is the floor the 1 km map + re-solve passed the 31-mission gate with
       # (DECISIONS I56), and it also triggers the moving-object re-solve (I57).
+    witness:
+      graph_independent: true           # /bridge/odom is the robot's own leg+IMU estimator, not a consumer of
+                                        # STRIDE's factors: it may start the moving-object re-solve (I57) as
+                                        # before I75. Leave it false when graph_odom is your fused estimate.
     integrity:
       gyro_rot_max_deg: 0.8             # was 3. Since I48 the check runs on every scan: LO-vs-gyro p99 on good
                                         # scans 0.24-0.69 deg, the last rotation outliers 0.82-0.83 deg.
