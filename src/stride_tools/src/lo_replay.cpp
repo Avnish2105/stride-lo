@@ -184,6 +184,8 @@ int main(int argc, char ** argv)
   const std::string topic_imu = get("topics.imu", "/livox/imu");
   const std::string topic_joints = get("topics.joints", "/joint_states");
   const std::string topic_graph = get("topics.graph_odom", "");
+  // experiments: a separate pose source for deskew.translation odom_pose (Pipeline::addDeskewOdom)
+  const std::string topic_deskew = get("topics.deskew_odom", "");
   const std::string frame_base = get("frames.base", "base");
   const std::string frame_lidar = get("frames.lidar", "livox_frame");
   const std::string frame_imu = get("frames.imu", "livox_frame");
@@ -289,6 +291,7 @@ int main(int argc, char ** argv)
     rosbag2_storage::StorageFilter filter;
     filter.topics = {topic_lidar, topic_imu, topic_joints, a.gt_topic, a.fastlio_topic};
     if (!topic_graph.empty()) {filter.topics.push_back(topic_graph);}
+    if (!topic_deskew.empty()) {filter.topics.push_back(topic_deskew);}
     for (const auto & w : a.witnesses) {
       if (w != topic_graph) {filter.topics.push_back(w);}
     }
@@ -499,6 +502,10 @@ int main(int argc, char ** argv)
     const std::string & topic = bm->topic_name;
     const stride::TimeNs recv = static_cast<stride::TimeNs>(bm->recv_timestamp);
     if (inject_requests) {inject_until(recv);}
+    if (!topic_deskew.empty() && topic == topic_deskew) {
+      pipeline.addDeskewOdom(stride_ros::toGraphOdom(deserialize<nav_msgs::msg::Odometry>(bm)));
+      if (topic != a.gt_topic && topic != topic_graph) {continue;}
+    }
     if (topic == a.gt_topic || topic == a.fastlio_topic) {
       // copied for the evaluation (written with their own stamps as log time)
       const auto m = deserialize<nav_msgs::msg::Odometry>(bm);

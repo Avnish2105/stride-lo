@@ -85,7 +85,7 @@ The 16 stride_core parameters a typical integration sets. Sensor presets (`confi
 
 ## Core: expert parameters
 
-The other 207. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
+The other 208. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
 
 ### `limits`
 
@@ -192,6 +192,7 @@ The other 207. Their defaults are the tuned, validated values; change one only w
 | Parameter | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `deskew.enabled` | bool | `true` |  | Continuous-time deskew |
+| `deskew.translation` | string | `velocity` | velocity \| odom_pose | Deskew translation: constant seed velocity, or graph odometry positions over the scan |
 
 ### `seed`
 

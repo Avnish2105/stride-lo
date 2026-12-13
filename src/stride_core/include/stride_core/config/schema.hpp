@@ -119,6 +119,8 @@ void visitParams(Config & c, Visitor & v)
   v.number("lidar_only.rot_sigma", c.lidar_only.rot_sigma, 0.0, 1.0,
     "imu.enabled false: extra rotation sigma for constant-velocity deskew [rad]");
   v.boolean("deskew.enabled", c.deskew.enabled, "Continuous-time deskew");
+  v.choice("deskew.translation", c.deskew.translation, {"velocity", "odom_pose"},
+    "Deskew translation: constant seed velocity, or graph odometry positions over the scan");
   v.number("seed.graph_timeout", c.seed.graph_timeout, 0.0, 10.0,
     "Max age of graph odometry for seeding [s]");
   v.number("seed.graph_max_dev", c.seed.graph_max_dev, 0.01, 10.0,

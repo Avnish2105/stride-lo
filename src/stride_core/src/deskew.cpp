@@ -3,6 +3,7 @@
 #include "stride_core/deskew/deskew.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include "stride_core/util/parallel.hpp"
 
@@ -23,6 +24,7 @@ DeskewMode Deskewer::prepare(
 {
   v_ = v_base_lidar_axes;
   w_fallback_ = w_lidar_fallback;
+  prof_n_ = 0;
   num_segs_ = 0;
   R_ref_inv_ = SO3();
   if (!enabled_) {
@@ -90,6 +92,29 @@ SO3 Deskewer::rotationAt(double dt) const
   return R_ref_inv_ * R;
 }
 
+void Deskewer::setTranslationProfile(const double * t, const Vec3 * d, std::size_t n)
+{
+  prof_n_ = 0;
+  if (n < 2 || n > kProfile) {return;}
+  for (std::size_t k = 0; k < n; ++k) {
+    if (!std::isfinite(t[k]) || !d[k].allFinite() || (k > 0 && t[k] <= t[k - 1])) {return;}
+    prof_t_[k] = t[k];
+    prof_d_[k] = d[k];
+  }
+  prof_n_ = n;
+}
+
+Vec3 Deskewer::displacement(double dt) const
+{
+  if (prof_n_ < 2) {return v_ * dt;}
+  if (dt <= prof_t_[0]) {return prof_d_[0];}
+  if (dt >= prof_t_[prof_n_ - 1]) {return prof_d_[prof_n_ - 1];}
+  const auto it = std::upper_bound(prof_t_.begin(), prof_t_.begin() + prof_n_, dt);
+  const std::size_t k = static_cast<std::size_t>(it - prof_t_.begin());   // 1 .. n-1
+  const double a = (dt - prof_t_[k - 1]) / (prof_t_[k] - prof_t_[k - 1]);
+  return prof_d_[k - 1] + a * (prof_d_[k] - prof_d_[k - 1]);
+}
+
 void Deskewer::apply(Cloud & cloud, int threads) const
 {
   if (mode_ == DeskewMode::DISABLED) {return;}
@@ -98,7 +123,7 @@ void Deskewer::apply(Cloud & cloud, int threads) const
       for (std::int64_t i = begin; i < end; ++i) {
         const double dt = cloud.times[i];
         const Vec3 p = cloud.points[i].head<3>();
-        const Vec3 q = rotationAt(dt) * (p + c_) - c_ + v_ * dt;
+        const Vec3 q = rotationAt(dt) * (p + c_) - c_ + displacement(dt);
         cloud.points[i].head<3>() = q;
       }
     });

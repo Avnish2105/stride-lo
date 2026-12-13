@@ -2,6 +2,11 @@
 // Copyright 2026 The stride-lo authors
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cmath>
+#include <random>
+#include <vector>
+
 #include "stride_core/config/config.hpp"
 #include "stride_core/deskew/deskew.hpp"
 #include "stride_core/deskew/imu_buffer.hpp"
@@ -188,4 +193,65 @@ TEST(Deskew, EndSegmentsExtrapolateWithinTheRequestTolerance)
   EXPECT_NEAR(angleOf(d.rotationAt(-0.102).inverse() * SO3::exp(-w * 0.102)), 0.0, 1e-9);
   // beyond the tolerance it is held, as before
   EXPECT_NEAR(angleOf(d.rotationAt(0.010).inverse() * SO3::exp(w * 0.002)), 0.0, 1e-9);
+}
+
+TEST(Deskew, TranslationProfileFollowsAVerticalBounce)
+{
+  // deskew.translation odom_pose: a base bouncing 2 cm at 5 Hz inside the scan. A constant
+  // velocity at t_ref leaves cm errors; the displacement profile recovers the points.
+  Config cfg;
+  Extrinsics ext;
+  ImuBuffer imu(cfg);
+  for (int k = 0; k <= 40; ++k) {
+    ImuSample s;
+    s.t = fromSec(k * 0.005);
+    imu.push(s);   // no rotation
+  }
+  const double t0 = 0.05, t1 = 0.15, tr = 0.15;
+  auto z = [](double t) {return 0.02 * std::sin(2.0 * M_PI * 5.0 * t);};
+  auto vz = [](double t) {return 0.02 * 2.0 * M_PI * 5.0 * std::cos(2.0 * M_PI * 5.0 * t);};
+  std::mt19937 rng(3);
+  std::uniform_real_distribution<double> u(-5.0, 5.0);
+  Cloud cloud(64);
+  std::vector<Vec3> truth;
+  for (int i = 0; i < 40; ++i) {
+    const double t = t0 + (t1 - t0) * i / 39.0;
+    const Vec3 world(u(rng), u(rng), u(rng));
+    cloud.push(world - Vec3(0, 0, z(t)), t - tr);   // sensor at (0, 0, z(t)), no rotation
+    truth.push_back(world - Vec3(0, 0, z(tr)));
+  }
+  std::array<double, Deskewer::kProfile> pt{};
+  std::array<Vec3, Deskewer::kProfile> pd{};
+  for (std::size_t k = 0; k < pt.size(); ++k) {
+    const double t = t0 + (t1 - t0) * static_cast<double>(k) / (pt.size() - 1);
+    pt[k] = t - tr;
+    pd[k] = Vec3(0, 0, z(t) - z(tr));
+  }
+  auto worst = [&](bool profile) {
+      Cloud c = cloud;
+      Deskewer d(cfg, ext);
+      EXPECT_EQ(d.prepare(imu, true, fromSec(t0), fromSec(t1), fromSec(tr), Vec3::Zero(),
+        Vec3(0, 0, vz(tr)), Vec3::Zero()), DeskewMode::IMU);
+      if (profile) {
+        d.setTranslationProfile(pt.data(), pd.data(), pt.size());
+        EXPECT_TRUE(d.hasTranslationProfile());
+      }
+      d.apply(c, 1);
+      double w = 0.0;
+      for (std::size_t i = 0; i < truth.size(); ++i) {
+        w = std::max(w, (c.points[i].head<3>() - truth[i]).norm());
+      }
+      return w;
+    };
+  EXPECT_GT(worst(false), 0.01);
+  EXPECT_LT(worst(true), 0.0005);
+
+  // the profile is dropped by the next prepare(); a non-increasing time axis is refused
+  Deskewer d(cfg, ext);
+  d.setTranslationProfile(pt.data(), pd.data(), pt.size());
+  d.prepare(imu, true, fromSec(t0), fromSec(t1), fromSec(tr), Vec3::Zero(), Vec3::Zero(), Vec3::Zero());
+  EXPECT_FALSE(d.hasTranslationProfile());
+  pt[3] = pt[2];
+  d.setTranslationProfile(pt.data(), pd.data(), pt.size());
+  EXPECT_FALSE(d.hasTranslationProfile());
 }

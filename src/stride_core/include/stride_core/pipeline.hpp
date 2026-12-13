@@ -92,6 +92,10 @@ public:
   /// Feedback source `source` (0 .. witness.count-1): pose + twist of the base, like graph
   /// odometry. Only compared with LO's step (Σ inflation); never used in the registration.
   void addWitness(int source, const GraphOdomSample & s);
+  /// Offline experiments only: a separate pose source for deskew.translation odom_pose (e.g. a
+  /// higher-rate reference). When it has samples it replaces graph odometry in the deskew
+  /// profile (never in the seed or the checks), without the graph-seed condition.
+  void addDeskewOdom(const GraphOdomSample & s);
   void addNodeRequest(TimeNs t);
   void addPtpOffset(TimeNs t, double offset_s);
 
@@ -178,6 +182,8 @@ private:
   TimeRing<JointSample> joints_;
   GraphOdomBuffer graph_;
   std::vector<GraphOdomBuffer> witnesses_;
+  GraphOdomBuffer deskew_odom_;
+  bool deskew_odom_pose_{false};
   SelfFilter self_;
   Preprocessor pre_;
   Cloud cloud_;

@@ -167,6 +167,11 @@ struct Config
   struct Deskew
   {
     bool enabled = true;
+    /// Translation over the scan. "velocity": the seed velocity at t_ref, constant over the scan.
+    /// "odom_pose": the base positions of graph odometry at each point time (follows the
+    /// vertical bounce of a gait inside the scan); only when the graph seeded the translation,
+    /// else "velocity". Rule 1: graph odometry already feeds the seed and the deskew velocity.
+    std::string translation = "velocity";
   } deskew;
 
   struct Seed

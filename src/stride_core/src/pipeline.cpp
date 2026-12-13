@@ -3,6 +3,7 @@
 #include "stride_core/pipeline.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 
@@ -36,6 +37,8 @@ Pipeline::Pipeline(
   graph_(cfg),
   witnesses_(static_cast<std::size_t>(cfg.witness.count),
     GraphOdomBuffer(static_cast<std::size_t>(cfg.limits.witness_buffer), cfg.witness.timeout)),
+  deskew_odom_(cfg),
+  deskew_odom_pose_(cfg.deskew.translation == "odom_pose"),
   self_(cfg, ext, std::move(kinematics)),
   pre_(cfg),
   cloud_(static_cast<std::size_t>(cfg.limits.max_registration_points)),
@@ -80,6 +83,11 @@ void Pipeline::addJoints(const JointSample & s)
 void Pipeline::addGraphOdom(const GraphOdomSample & s)
 {
   if (!graph_.push(s)) {++diag_.graph_rejected;}
+}
+
+void Pipeline::addDeskewOdom(const GraphOdomSample & s)
+{
+  if (!deskew_odom_.push(s)) {++diag_.graph_rejected;}
 }
 
 void Pipeline::addWitness(int source, const GraphOdomSample & s)
@@ -227,6 +235,29 @@ const ScanResult & Pipeline::process(const RawScan & scan_in, TimeNs arrival)
   v_deskew_ = seed.v_deskew;
   const DeskewMode mode = deskew_.prepare(imu_, use_imu_deskew, t_s, t_e, t_ref, bias_.bias(),
     seed.v_deskew, w_fallback);
+  if (deskew_odom_pose_ && mode != DeskewMode::DISABLED) {
+    // base positions of graph odometry over the scan (deskew.translation odom_pose): only when
+    // the graph seeded this scan's translation (its poses passed the seed gate)
+    const bool own = !deskew_odom_.empty();
+    const GraphOdomBuffer & src = own ? deskew_odom_ : graph_;
+    if (own || (seed.translation_from_graph && !seed.translation_from_twist)) {
+      const TimeNs a = std::min(t_s, t_ref);
+      const TimeNs b = std::max(t_e, t_ref);
+      constexpr std::size_t n = Deskewer::kProfile;
+      std::array<double, n> pt{};
+      std::array<Vec3, n> pd{};
+      SE3 G_ref, G;
+      bool ok = b > a && src.poseAt(t_ref, G_ref);
+      const SO3 R_lb = T_lidar_base_.so3();
+      for (std::size_t k = 0; ok && k < n; ++k) {
+        const TimeNs t = a + (b - a) * static_cast<TimeNs>(k) / static_cast<TimeNs>(n - 1);
+        ok = src.poseAt(t, G);
+        pt[k] = toSec(t - t_ref);
+        pd[k] = R_lb * (G_ref.so3().inverse() * (G.translation() - G_ref.translation()));
+      }
+      if (ok) {deskew_.setTranslationProfile(pt.data(), pd.data(), n);}
+    }
+  }
   if (mode == DeskewMode::FALLBACK && !lidar_only) {
     ++diag_.deskew_fallbacks;
     scan_flags |= flags::DESKEW_FALLBACK;   // never silently: the Σ terms key on the flag (I48)

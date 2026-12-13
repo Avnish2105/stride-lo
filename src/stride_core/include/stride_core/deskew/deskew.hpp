@@ -8,9 +8,13 @@
 //    axes) moves the LiDAR by (dR - I) c exactly, instead of the first-order omega(t_ref) x r dt,
 //    which is wrong by cm when the trot pitch rate reverses inside a scan (DECISIONS I28).
 //  * v0: base-origin velocity in LiDAR axes (graph twist, else LO's velocity minus the lever term).
+//    With a translation profile (deskew.translation odom_pose), v0 (t - t_ref) is replaced by the
+//    base-origin displacement d(t) interpolated from samples (LiDAR axes at t_ref).
 //  * Fallback (IMU gap > imu.gap_max, IMU lost/missing): constant LO twist for rotation too.
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <vector>
 
 #include "stride_core/config/config.hpp"
@@ -31,6 +35,14 @@ public:
   DeskewMode prepare(
     const ImuBuffer & imu, bool use_imu, TimeNs t_start, TimeNs t_end, TimeNs t_ref,
     const Vec3 & gyro_bias, const Vec3 & v_base_lidar_axes, const Vec3 & w_lidar_fallback);
+
+  /// Number of samples of a translation profile.
+  static constexpr std::size_t kProfile = 33;
+  /// Replace v0 (t - t_ref) by d(t), linear between samples (t_k seconds relative to t_ref,
+  /// increasing; d_k base-origin displacement since t_ref, LiDAR axes at t_ref); held outside.
+  /// Valid until the next prepare(). n < 2 or n > kProfile: ignored.
+  void setTranslationProfile(const double * t, const Vec3 * d, std::size_t n);
+  bool hasTranslationProfile() const {return prof_n_ >= 2;}
 
   /// Deskew `cloud` in place (its times are relative to t_ref). Parallel, deterministic.
   void apply(Cloud & cloud, int threads) const;
@@ -62,6 +74,11 @@ private:
   Vec3 v_{Vec3::Zero()};        ///< v0: base-origin velocity, LiDAR axes
   Vec3 c_{Vec3::Zero()};        ///< lever arm R_bl^T t_bl
   Vec3 w_fallback_{Vec3::Zero()};
+  std::array<double, kProfile> prof_t_{};
+  std::array<Vec3, kProfile> prof_d_{};
+  std::size_t prof_n_{0};
+
+  Vec3 displacement(double dt) const;
 };
 
 }  // namespace stride
