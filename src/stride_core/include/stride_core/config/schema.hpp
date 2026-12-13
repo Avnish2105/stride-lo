@@ -379,6 +379,11 @@ void visitParams(Config & c, Visitor & v)
   v.number("standstill.bias_alpha", c.standstill.bias_alpha, 0.0, 1.0,
     "Weight of a new standstill window");
   v.boolean("standstill.use_joints", c.standstill.use_joints, "Use joint velocities");
+  v.number("init.moving_after", c.init.moving_after, 0.0, 600.0,
+    "Cold INIT from motion after this long without standstill (0 = off) [s]");
+  v.number("init.moving_window", c.init.moving_window, 0.3, 30.0, "Motion window for bias and gravity [s]");
+  v.number("init.moving_bias_tol", c.init.moving_bias_tol, 1e-5, 1.0,
+    "Max bias difference of the two motion-window halves [rad/s]");
 
   v.choice("extrinsics.source", c.extrinsics.source, {"tf", "params"}, "Extrinsics source");
   v.vector("extrinsics.base_lidar", c.extrinsics.base_lidar, 7,

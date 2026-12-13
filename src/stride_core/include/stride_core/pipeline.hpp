@@ -59,6 +59,7 @@ struct Diagnostics
   double voxel{0}, gate{0};
   Vec3 gyro_bias{Vec3::Zero()};
   bool bias_calibrated{false};
+  bool moving_init{false};       ///< the cold INIT finished from motion (I76)
   double timing_median_ms{0}, timing_p99_ms{0}, timing_max_ms{0};
   StageTimings last_timings;
   std::uint32_t last_flags{0};
@@ -194,6 +195,7 @@ private:
   Registration reg_;
   AdaptiveGate gate_;
   BiasEstimator bias_;
+  MotionBias motion_bias_;        ///< cold INIT while moving (DECISIONS I76)
   StateMachine sm_;
   Emitter emitter_;
   LongMap long_map_;
@@ -225,6 +227,7 @@ private:
   SE3 gate_anchor_T_;
   Mat3 gate_unobs_{Mat3::Zero()};  ///< sum of n n^T, degenerate translation directions in the window
   bool init_map_built_{false};
+  TimeNs init_start_{0};         ///< first scan of the current cold INIT
   bool warm_init_{false};        ///< next INIT is a warm restart (DECISIONS D3)
   SE3 T_init_first_;             ///< pose the cold-INIT map was built at
   SE3 T_align_;                  ///< output odom <- internal LO frame (gravity alignment at INIT)

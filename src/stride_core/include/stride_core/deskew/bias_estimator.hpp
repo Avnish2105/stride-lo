@@ -30,6 +30,18 @@ public:
   std::uint64_t updates() const {return updates_;}
   /// For a warm restart of a new process (not used by default).
   void setBias(const Vec3 & b) {bias_ = b; calibrated_ = true;}
+  /// Bias and gravity estimated from motion at a cold INIT (MotionBias, DECISIONS I76). Later
+  /// standstill windows refine them as usual (bias_alpha).
+  void setFromMotion(const Vec3 & b, const Vec3 * gravity_up)
+  {
+    bias_ = b;
+    calibrated_ = true;
+    if (gravity_up) {
+      gravity_up_ = *gravity_up;
+      has_gravity_ = true;
+    }
+    ++updates_;
+  }
 
 private:
   Config::Standstill cfg_;
@@ -48,6 +60,43 @@ private:
   Vec3 bias_{Vec3::Zero()};
   Vec3 gravity_up_{Vec3::UnitZ()};
   std::uint64_t updates_{0};
+};
+
+/// Gyro bias and gravity direction while moving (cold INIT without standstill, DECISIONS I76).
+/// Per INIT step the LO rotation (LiDAR registration, IMU frame) is compared with the raw gyro
+/// rotation: log(dR_lo^-1 dR_gyro) ~ bias * dt, summed over the window (registration errors
+/// telescope along consecutive steps). Information flows LO -> IMU only (hard rule 1).
+/// Gravity: the accelerometer mean of each step, rotated into the window frame by the composed
+/// LO steps; a trotting body's mean acceleration over the window is small against g.
+class MotionBias
+{
+public:
+  explicit MotionBias(const Config & cfg) : cfg_(cfg.init) {}
+
+  void reset();
+  /// One step (t0, t1]: dR_lo = LO rotation over it in the IMU frame. Returns true when a window
+  /// of init.moving_window completed and the bias of its two halves agrees within
+  /// init.moving_bias_tol; then bias() / gravityUp() hold the result (gravity in the IMU frame
+  /// at t1). An inconsistent window starts again.
+  bool addStep(TimeNs t0, TimeNs t1, const SO3 & dR_lo, const ImuBuffer & imu);
+  /// A step without an LO rotation (the INIT map restarted): orientation continues on the gyro.
+  void skipStep(TimeNs t0, TimeNs t1, const ImuBuffer & imu);
+
+  const Vec3 & bias() const {return bias_;}
+  bool hasGravity() const {return has_gravity_;}
+  const Vec3 & gravityUp() const {return gravity_up_;}
+
+private:
+  Config::Init cfg_;
+  double dt_[2]{0.0, 0.0};                         ///< per half: summed step time [s]
+  Vec3 res_[2]{Vec3::Zero(), Vec3::Zero()};        ///< per half: summed log(dR_lo^-1 dR_gyro)
+  double total_{0.0};                              ///< window time incl. skipped steps [s]
+  SO3 R_w_;                                        ///< IMU orientation in the window frame
+  Vec3 acc_sum_{Vec3::Zero()};                     ///< rotated accelerometer x dt
+  double acc_dt_{0.0};
+  Vec3 bias_{Vec3::Zero()};
+  Vec3 gravity_up_{Vec3::UnitZ()};
+  bool has_gravity_{false};
 };
 
 }  // namespace stride

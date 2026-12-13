@@ -49,6 +49,7 @@ Pipeline::Pipeline(
   reg_(cfg, static_cast<std::size_t>(cfg.limits.max_registration_points)),
   gate_(cfg.gate, cfg.range.max),
   bias_(cfg),
+  motion_bias_(cfg),
   sm_(cfg),
   emitter_(cfg, static_cast<std::size_t>(cfg.limits.max_registration_points), ext.T_base_lidar),
   long_map_(cfg),
@@ -393,6 +394,8 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
     t_prev_ = t_ref;
     has_prev_ = true;
     init_map_built_ = true;
+    init_start_ = t_ref;
+    motion_bias_.reset();
     bias_.closeWindow();
     res_.map_updated = true;
     return;
@@ -407,10 +410,17 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
   res_.num_orientation_rejected = a.num_orientation_rejected;
   const double inlier_ratio = a.num_points ? static_cast<double>(a.num_inliers) / a.num_points : 0.0;
   res_.inlier_ratio = inlier_ratio;
+  const bool use_imu = cfg_.imu.enabled && imu_usable;
+  // Cold INIT while moving (DECISIONS I76): after init.moving_after without a standstill, the
+  // INIT map follows the robot and bias + gravity come from motion. Before that, as before.
+  const bool moving = cfg_.init.moving_after > 0.0 &&
+    toSec(t_ref - init_start_) >= cfg_.init.moving_after;
   // the single-scan INIT map is sparse: hold it with half the tracking inlier threshold
   if (!a.converged || !a.numerical_ok || a.blowup ||
     inlier_ratio < 0.5 * cfg_.integrity.inlier_min)
   {
+    if (use_imu && cfg_.init.moving_after > 0.0) {motion_bias_.skipStep(t_prev_, t_ref, imu_);}
+    if (moving) {lo_vel_.valid = false;}
     // the robot moved away from the INIT map: start the INIT map again from this scan
     map_.reset(res_.voxel_size);
     map_.insert(cloud_, SE3(), t_ref);
@@ -426,19 +436,54 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
     angleOf(d) < g * cfg_.standstill.lo_rot_max_deg * kDegToRad;
   const bool still = lo_still && jointsStillAt(joints_, cfg_, t_ref) &&
     gyroStillAt(imu_, cfg_, bias_.bias(), t_ref);
-  const bool use_imu = cfg_.imu.enabled && imu_usable;
-  const bool ready = bias_.update(still, t_prev_, t_ref, use_imu ? &imu_ : nullptr, T);
-  // densify the INIT map while standing (the robot is still, poses are consistent)
+  bool ready = bias_.update(still, t_prev_, t_ref, use_imu ? &imu_ : nullptr, T);
+  // densify the INIT map while standing (the robot is still, poses are consistent). Not while
+  // moving: those scans are deskewed before the bias is known, and a persistent map would keep
+  // them (as D3, the map grows from tracking once INIT has finished).
+  const bool good = inlier_ratio >= cfg_.integrity.inlier_min;
   if (still) {
     map_.insert(cloud_, T, t_ref);
     res_.map_updated = true;
   }
+  // Motion evidence, collected from the first step so that it is ready at moving_after. LO
+  // rotation steps in the IMU frame against the raw gyro: LO -> IMU only (hard rule 1).
+  bool motion_ready = false;
+  const double dt = toSec(t_ref - t_prev_);
+  if (cfg_.init.moving_after > 0.0 && dt > 0.0) {
+    if (!use_imu) {
+      motion_ready = moving;   // nothing to estimate: the INIT map is enough
+    } else if (good) {
+      const SO3 R_li = ext_.T_lidar_imu.so3();
+      motion_ready = motion_bias_.addStep(t_prev_, t_ref, R_li.inverse() * d.so3() * R_li, imu_);
+    } else {
+      motion_bias_.skipStep(t_prev_, t_ref, imu_);
+    }
+  }
+  LoVelocity v_step;
+  if (dt > 0.0) {
+    v_step.v_lidar = d.translation() / dt;
+    v_step.w_lidar = d.so3().log() / dt;
+    v_step.valid = true;
+    v_step.t0 = t_prev_;
+    v_step.t1 = t_ref;
+  }
+  if (moving) {lo_vel_ = v_step;}   // seed and deskew of the next INIT scan follow the motion
+  const bool from_motion = !ready && moving && motion_ready;
+  if (from_motion && use_imu) {
+    bias_.setFromMotion(motion_bias_.bias(),
+      motion_bias_.hasGravity() ? &motion_bias_.gravityUp() : nullptr);
+  }
+  ready = ready || from_motion;
   T_prev_ = T;
   t_prev_ = t_ref;
   // INIT poses live in the INIT-map frame: the output odom frame exists once INIT completes
   // (finishInit fixes T_align_), so no pose is reported before that.
   if (ready) {
     finishInit(t_ref, T);
+    if (from_motion) {
+      lo_vel_ = v_step;   // moving: the first tracking seed continues the motion
+      diag_.moving_init = true;
+    }
     res_.pose_valid = true;
   }
 }

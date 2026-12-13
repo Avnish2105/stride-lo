@@ -85,7 +85,7 @@ The 16 stride_core parameters a typical integration sets. Sensor presets (`confi
 
 ## Core: expert parameters
 
-The other 209. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
+The other 212. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
 
 ### `limits`
 
@@ -420,4 +420,12 @@ The other 209. Their defaults are the tuned, validated values; change one only w
 | `standstill.gyro_max` | double | `0.05` | 0 … 10 | Max block-mean \|gyro - bias\| [rad/s] |
 | `standstill.bias_alpha` | double | `0.5` | 0 … 1 | Weight of a new standstill window |
 | `standstill.use_joints` | bool | `true` |  | Use joint velocities |
+
+### `init`
+
+| Parameter | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `init.moving_after` | double | `2` | 0 … 600 | Cold INIT from motion after this long without standstill (0 = off) [s] |
+| `init.moving_window` | double | `1.5` | 0.3 … 30 | Motion window for bias and gravity [s] |
+| `init.moving_bias_tol` | double | `0.005` | 1e-05 … 1 | Max bias difference of the two motion-window halves [rad/s] |
 <!-- END GENERATED -->

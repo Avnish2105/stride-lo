@@ -87,4 +87,59 @@ bool BiasEstimator::update(bool still, TimeNs t0, TimeNs t1, const ImuBuffer * i
   return completed;
 }
 
+void MotionBias::reset()
+{
+  dt_[0] = dt_[1] = 0.0;
+  res_[0].setZero();
+  res_[1].setZero();
+  total_ = 0.0;
+  R_w_ = SO3();
+  acc_sum_.setZero();
+  acc_dt_ = 0.0;
+}
+
+void MotionBias::skipStep(TimeNs t0, TimeNs t1, const ImuBuffer & imu)
+{
+  SO3 dR;
+  if (imu.relativeRotation(t0, t1, bias_, dR)) {R_w_ = R_w_ * dR;}
+  total_ += toSec(t1 - t0);
+}
+
+bool MotionBias::addStep(TimeNs t0, TimeNs t1, const SO3 & dR_lo, const ImuBuffer & imu)
+{
+  const double dt = toSec(t1 - t0);
+  SO3 dR_g;
+  if (dt <= 0.0 || !imu.relativeRotation(t0, t1, Vec3::Zero(), dR_g)) {
+    reset();   // no gyro over the step: the window cannot be trusted
+    return false;
+  }
+  const int h = total_ < 0.5 * cfg_.moving_window ? 0 : 1;
+  res_[h] += (dR_lo.inverse() * dR_g).log();
+  dt_[h] += dt;
+  Vec3 g, a;
+  if (imu.mean(t0, t1, g, a) > 0) {
+    acc_sum_ += (R_w_ * a) * dt;   // orientation at the step start: <= one step of lag
+    acc_dt_ += dt;
+  }
+  R_w_ = R_w_ * dR_lo;
+  total_ += dt;
+  if (total_ < cfg_.moving_window) {return false;}
+  bool ok = false;
+  if (dt_[0] > 0.0 && dt_[1] > 0.0) {
+    const Vec3 b0 = res_[0] / dt_[0];
+    const Vec3 b1 = res_[1] / dt_[1];
+    if ((b0 - b1).norm() <= cfg_.moving_bias_tol) {
+      bias_ = (res_[0] + res_[1]) / (dt_[0] + dt_[1]);
+      ok = true;
+      const Vec3 f = acc_dt_ > 0.0 ? Vec3(acc_sum_ / acc_dt_) : Vec3::Zero();
+      if (f.norm() > 1.0) {   // m/s^2: a real accelerometer reading
+        gravity_up_ = (R_w_.inverse() * f).normalized();
+        has_gravity_ = true;
+      }
+    }
+  }
+  if (!ok) {reset();}
+  return ok;
+}
+
 }  // namespace stride
