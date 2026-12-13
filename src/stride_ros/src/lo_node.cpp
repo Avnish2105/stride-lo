@@ -543,7 +543,7 @@ void LoNode::diagnose(diagnostic_updater::DiagnosticStatusWrapper & stat)
   } else if (d.state == stride::HealthState::LOST || d.state == stride::HealthState::RECOVERING) {
     stat.summary(DiagnosticStatus::WARN, std::string(stride::toString(d.state)) + ": no factors");
   } else if (d.state == stride::HealthState::INIT) {
-    stat.summary(DiagnosticStatus::WARN, "INIT: waiting for standstill");
+    stat.summary(DiagnosticStatus::WARN, "INIT: waiting for standstill or steady motion");
   } else if (imu_lost_) {
     stat.summary(DiagnosticStatus::WARN, "IMU lost: deskew fallback, factors inflated");
   } else if (d.state == stride::HealthState::DEGRADED) {
@@ -572,6 +572,8 @@ void LoNode::diagnose(diagnostic_updater::DiagnosticStatusWrapper & stat)
   stat.add("losts", d.losts);
   stat.add("recoveries", d.recoveries);
   stat.add("chain_breaks", d.chain_breaks);
+  stat.add("reinit_kept", d.reinit_kept);
+  stat.add("moving_init", d.moving_init);
   stat.add("timing_median_ms", d.timing_median_ms);
   stat.add("timing_p99_ms", d.timing_p99_ms);
   stat.add("timing_max_ms", d.timing_max_ms);

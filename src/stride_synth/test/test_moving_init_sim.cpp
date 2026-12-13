@@ -28,6 +28,21 @@ Trajectory movingLoop(double hx, double hy)
   return t;
 }
 
+/// Power-on like the sim bag: settle, a short crouched pause (< the 1 s standstill window), stand
+/// up 12 cm, then walk the loop at once.
+Trajectory standUpLoop(double hx, double hy)
+{
+  Trajectory t(Vec3(-hx, -hy, 0.5), 0.0);
+  t.moveTo(Vec3(-hx, -hy, 0.38), 0.25).still(0.7).moveTo(Vec3(-hx, -hy, 0.5), 0.2);
+  for (int l = 0; l < 2; ++l) {
+    t.moveTo(Vec3(hx, -hy, 0.5), 0.8).turnTo(M_PI / 2, 1.2);
+    t.moveTo(Vec3(hx, hy, 0.5), 0.8).turnTo(M_PI, 1.2);
+    t.moveTo(Vec3(-hx, hy, 0.5), 0.8).turnTo(-M_PI / 2, 1.2);
+    t.moveTo(Vec3(-hx, -hy, 0.5), 0.8).turnTo(0.0, 1.2);
+  }
+  return t;
+}
+
 struct Case
 {
   const char * name;
@@ -71,4 +86,25 @@ TEST(MovingInitSim, OffWaitsForAStandstill)
   const double first = out.poses.empty() ? 1e9 : toSec(out.poses.front().t);
   std::printf("moving INIT off: first pose %.1f s\n", first);
   EXPECT_GT(first, 10.0);
+}
+
+TEST(MovingInitSim, DoesNotStartInsideAStandUp)
+{
+  // I78: the clock of init.moving_after restarts at the crouched pause, so the moving INIT starts
+  // after the stand-up, not inside it (I76 alone started ~2 s after the first scan, mid-rise).
+  Scenario sc = makeScenario("room", 1);
+  sc.trajectory = standUpLoop(3.5, 2.5);
+  const Config cfg = syntheticConfig(sc, true);
+  const RunOutput out = runScenario(sc, cfg, RunOptions{});
+  ASSERT_FALSE(out.poses.empty());
+  const double first = toSec(out.poses.front().t);
+  double rise_end = 0.0;   // the stand-up ends when the base reaches its walking height
+  for (double t = 0.0; t < 10.0; t += 0.01) {
+    if (sc.trajectory.pose(t).translation().z() > 0.4999 && t > 0.5) {rise_end = t; break;}
+  }
+  std::printf("stand-up: %s | rise ends %.2f s, first pose %.2f s, moving_init %d\n",
+    out.metrics.summary().c_str(), rise_end, first, out.diagnostics.moving_init ? 1 : 0);
+  EXPECT_GT(rise_end, 1.5);
+  EXPECT_GE(first, rise_end);
+  EXPECT_EQ(out.metrics.false_accepts, 0);
 }

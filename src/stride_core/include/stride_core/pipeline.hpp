@@ -228,7 +228,7 @@ private:
   SE3 gate_anchor_T_;
   Mat3 gate_unobs_{Mat3::Zero()};  ///< sum of n n^T, degenerate translation directions in the window
   bool init_map_built_{false};
-  TimeNs init_start_{0};         ///< first scan of the current cold INIT
+  TimeNs init_start_{0};         ///< first scan of the cold INIT, or its last still scan (I78)
   bool last_reinit_kept_{false};  ///< the last re-INIT kept the map (I77)
   std::uint64_t tracked_at_reinit_{0};   ///< accepted + degraded scans at that re-INIT
   bool warm_init_{false};        ///< next INIT is a warm restart (DECISIONS D3)

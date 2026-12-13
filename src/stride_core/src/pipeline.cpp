@@ -439,7 +439,9 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
   const bool use_imu = cfg_.imu.enabled && imu_usable;
   // Cold INIT while moving (DECISIONS I76): after init.moving_after without a standstill, the
   // INIT map follows the robot and bias + gravity come from motion. Before that, as before.
-  const bool moving = cfg_.init.moving_after > 0.0 &&
+  // The clock restarts at every still scan (I78), so a pause before a transient (settling,
+  // standing up) does not start a moving INIT inside it.
+  bool moving = cfg_.init.moving_after > 0.0 &&
     toSec(t_ref - init_start_) >= cfg_.init.moving_after;
   // the single-scan INIT map is sparse: hold it with half the tracking inlier threshold
   if (!a.converged || !a.numerical_ok || a.blowup ||
@@ -463,6 +465,11 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
   const bool still = lo_still && jointsStillAt(joints_, cfg_, t_ref) &&
     gyroStillAt(imu_, cfg_, bias_.bias(), t_ref);
   bool ready = bias_.update(still, t_prev_, t_ref, use_imu ? &imu_ : nullptr, T);
+  if (still && cfg_.init.moving_after > 0.0) {
+    init_start_ = t_ref;
+    motion_bias_.reset();
+    moving = false;
+  }
   // densify the INIT map while standing (the robot is still, poses are consistent). Not while
   // moving: those scans are deskewed before the bias is known, and a persistent map would keep
   // them (as D3, the map grows from tracking once INIT has finished).

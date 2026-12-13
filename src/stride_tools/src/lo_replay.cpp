@@ -657,6 +657,7 @@ int main(int argc, char ** argv)
      << "  \"factors\": " << factors << ", \"requests_fed\": " << requests_fed
      << ", \"requests_answered\": " << d.requests_answered << ", \"availability\": " << d.availability() << ",\n"
      << "  \"losts\": " << d.losts << ", \"recoveries\": " << d.recoveries << ", \"chain_breaks\": " << d.chain_breaks << ",\n"
+     << "  \"reinit_kept\": " << d.reinit_kept << ", \"moving_init\": " << (d.moving_init ? "true" : "false") << ",\n"
      << "  \"timing_median_ms\": " << d.timing_median_ms << ", \"timing_p99_ms\": " << d.timing_p99_ms
      << ", \"timing_max_ms\": " << d.timing_max_ms << ",\n"
      << "  \"deskew_fallbacks\": " << d.deskew_fallbacks << ", \"blocked_scans\": " << d.blocked_scans << ",\n"

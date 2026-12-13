@@ -11,7 +11,8 @@ Record `/livox/lidar`, the IMU used for deskew, `/joint_states`, `/tf_static`, a
 odometry if the backend provides it. Include ground truth where you can (motion capture, a
 surveyed loop or a total station). Start every bag with **≥ 2 s of standstill** if you can: a
 cold INIT then takes 1 s and estimates the gyro bias at rest. Without one, INIT starts from motion
-after `init.moving_after` (2 s), from the motion seen since the first scan (DECISIONS I76). Include fast turns and rough-terrain walking: the timing errors only show there.
+after `init.moving_after` (2 s) without a still scan, from the motion seen since (DECISIONS I76,
+I78: a pause before a stand-up restarts the clock, so INIT does not start inside the stand-up). Include fast turns and rough-terrain walking: the timing errors only show there.
 
 ## 1. Extrinsics and frames
 

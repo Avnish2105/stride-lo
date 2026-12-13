@@ -440,9 +440,10 @@ struct Config
   /// Cold INIT while moving (DECISIONS I76): if no standstill window completed within
   /// moving_after of the first scan, gyro bias and gravity come from motion instead (LO rotation
   /// steps vs the raw gyro; the accelerometer mean rotated by LO), and INIT finishes from there.
+  /// Every still scan restarts that clock (I78): a stand-up after a pause is waited out.
   struct Init
   {
-    double moving_after = 2.0;             ///< [s] since the first INIT scan; 0 = standstill only
+    double moving_after = 2.0;             ///< [s] since the first or last still INIT scan; 0 = off
     double moving_window = 1.5;            ///< motion window for bias + gravity [s]
     double moving_bias_tol = 0.005;        ///< bias of the two window halves must agree [rad/s]
   } init;

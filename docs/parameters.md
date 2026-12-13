@@ -428,7 +428,7 @@ The other 215. Their defaults are the tuned, validated values; change one only w
 
 | Parameter | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `init.moving_after` | double | `2` | 0 … 600 | Cold INIT from motion after this long without standstill (0 = off) [s] |
+| `init.moving_after` | double | `2` | 0 … 600 | Cold INIT from motion after this long without a still scan (0 = off) [s] |
 | `init.moving_window` | double | `1.5` | 0.3 … 30 | Motion window for bias and gravity [s] |
 | `init.moving_bias_tol` | double | `0.005` | 1e-05 … 1 | Max bias difference of the two motion-window halves [rad/s] |
 <!-- END GENERATED -->
