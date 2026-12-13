@@ -357,8 +357,34 @@ void Pipeline::handleInit(TimeNs t_ref, const SeedResult & seed, double median_r
 
   if (warm_init_) {
     // DECISIONS D3: after a chain break keep bias/gravity, new map at the predicted pose.
-    const SE3 T = has_prev_ ? seed.T_seed : SE3();
-    map_.reset(res_.voxel_size);
+    SE3 T = has_prev_ ? seed.T_seed : SE3();
+    // I77: keep the old map and place the new chain by a solve against it. Placement only: the
+    // chain breaks as before, so this solve never becomes a factor. Its checks are the INIT-map
+    // ones (half the inlier threshold) plus the tracking residual check; failing them, or a
+    // kept-map re-INIT that did not lead to tracking, gives today's fresh map.
+    const std::uint64_t tracked = diag_.accepted + diag_.degraded;
+    bool kept = false;
+    if (cfg_.recovery.keep_map && has_prev_ &&
+      !(last_reinit_kept_ &&
+      tracked - tracked_at_reinit_ < static_cast<std::uint64_t>(cfg_.recovery.keep_map_min_scans)))
+    {
+      if (map_.needsRebin(res_.voxel_size)) {map_.rebin(res_.voxel_size);}
+      const AlignResult a = reg_.align(map_, cloud_, seed.T_seed, effectiveGate(), median_range,
+        cfg_.recovery.gate, cfg_.recovery.coarse_iters);
+      const double ratio = a.num_points ? static_cast<double>(a.num_inliers) / a.num_points : 0.0;
+      const double med = residuals_.size() ? residuals_.median() : 0.0;
+      kept = a.converged && a.numerical_ok && !a.blowup && a.num_points > 0 &&
+        ratio >= cfg_.recovery.keep_map_inlier_scale * cfg_.integrity.inlier_min &&
+        (med <= 0.0 || a.residual_rms <= cfg_.integrity.residual_ratio_max * med);
+      if (kept) {T = a.T;}
+    }
+    last_reinit_kept_ = kept;
+    tracked_at_reinit_ = tracked;
+    if (kept) {
+      ++diag_.reinit_kept;
+    } else {
+      map_.reset(res_.voxel_size);
+    }
     map_.insert(cloud_, T, t_ref);
     T_last_insert_ = T;
     has_insert_ = true;

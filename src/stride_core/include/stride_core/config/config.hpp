@@ -423,6 +423,13 @@ struct Config
     /// A recovery after a longer gap since the last accepted scan starts a new chain: the
     /// wide-gate match is not trusted to bridge it (DECISIONS I38) [s]
     double max_bridge = 2.0;
+    /// Re-INIT after a lost chain keeps the old map and places the new chain by a solve against
+    /// it (DECISIONS I77), instead of a fresh map at the dead-reckoned pose. The chain still
+    /// breaks: no factor crosses the gap. A placement that fails its checks, or a second
+    /// re-INIT before keep_map_min_scans tracked scans, falls back to the fresh map.
+    bool keep_map = false;
+    int keep_map_min_scans = 20;
+    double keep_map_inlier_scale = 0.5;    ///< placement needs inliers >= this x integrity.inlier_min
   } recovery;
 
   struct Degraded

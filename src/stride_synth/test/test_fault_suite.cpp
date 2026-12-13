@@ -13,7 +13,8 @@ using namespace stride::synth;
 class FaultSuite : public ::testing::TestWithParam<std::string> {};
 
 namespace {
-void expectNoFalseAccepts(const std::string & name, bool lidar_only, bool gap_terms = false)
+void expectNoFalseAccepts(const std::string & name, bool lidar_only, bool gap_terms = false,
+  bool keep_map = false)
 {
   const Scenario sc = makeScenario(name, 1);
   Config cfg = syntheticConfig(sc, true);
@@ -23,10 +24,16 @@ void expectNoFalseAccepts(const std::string & name, bool lidar_only, bool gap_te
     cfg.cov.gap_rot_deg_per_s = 5.0;
     cfg.cov.gap_trans_per_s = 0.5;
   }
+  if (keep_map) {
+    // re-INIT keeps the old map, placement at the looser 0.4 x inlier_min (I77)
+    cfg.recovery.keep_map = true;
+    cfg.recovery.keep_map_inlier_scale = 0.4;
+  }
   ASSERT_TRUE(validate(cfg).empty());
   RunOptions opt;
   const RunOutput out = runScenario(sc, cfg, opt);
-  std::printf("%-14s %s\n", name.c_str(), out.metrics.summary().c_str());
+  std::printf("%-14s %s | re-INIT kept %llu\n", name.c_str(), out.metrics.summary().c_str(),
+    static_cast<unsigned long long>(out.diagnostics.reinit_kept));
   EXPECT_EQ(out.metrics.false_accepts, 0);
   EXPECT_GT(out.metrics.factors, 0);
   if (sc.expect_degenerate) {
@@ -45,6 +52,11 @@ INSTANTIATE_TEST_SUITE_P(Design, FaultSuite, ::testing::ValuesIn(faultSuiteNames
 class FaultSuiteGapTerms : public ::testing::TestWithParam<std::string> {};
 TEST_P(FaultSuiteGapTerms, NoFalseAccepts) {expectNoFalseAccepts(GetParam(), false, true);}
 INSTANTIATE_TEST_SUITE_P(Design, FaultSuiteGapTerms, ::testing::ValuesIn(faultSuiteNames()));
+
+// The same faults with the kept-map re-INIT (I77, opt-in).
+class FaultSuiteKeepMap : public ::testing::TestWithParam<std::string> {};
+TEST_P(FaultSuiteKeepMap, NoFalseAccepts) {expectNoFalseAccepts(GetParam(), false, false, true);}
+INSTANTIATE_TEST_SUITE_P(Design, FaultSuiteKeepMap, ::testing::ValuesIn(faultSuiteNames()));
 
 // The same faults seen by a 32-beam spinning LiDAR (PointCloud2-class sensors).
 std::vector<std::string> spinningFaultSuite()

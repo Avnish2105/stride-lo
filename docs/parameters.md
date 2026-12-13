@@ -85,7 +85,7 @@ The 16 stride_core parameters a typical integration sets. Sensor presets (`confi
 
 ## Core: expert parameters
 
-The other 212. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
+The other 215. Their defaults are the tuned, validated values; change one only with a measurement that shows why (see [TUNING.md](TUNING.md)).
 
 ### `limits`
 
@@ -397,6 +397,9 @@ The other 212. Their defaults are the tuned, validated values; change one only w
 | Parameter | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `recovery.timeout` | double | `2` | 0.1 … 600 | RECOVERING timeout [s] |
+| `recovery.keep_map` | bool | `false` |  | Re-INIT keeps the old map and places the new chain against it (I77) |
+| `recovery.keep_map_inlier_scale` | double | `0.5` | 0 … 1 | Kept-map placement: min inlier share as a fraction of integrity.inlier_min |
+| `recovery.keep_map_min_scans` | int | `20` | 0 … 100000 | Tracked scans after a kept-map re-INIT before the next may keep the map |
 | `recovery.gate` | double | `4` | 0.01 … 100 | Recovery coarse gate [m] |
 | `recovery.coarse_iters` | int | `10` | 1 … 200 | Recovery coarse iters |
 | `recovery.max_bridge` | double | `2` | 0.1 … 600 | Recovery after a longer gap starts a new chain (no bridging factor) [s] |

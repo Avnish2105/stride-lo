@@ -356,6 +356,12 @@ void visitParams(Config & c, Visitor & v)
   v.integer("lost.consecutive_rejects", c.lost.consecutive_rejects, 1, 1000,
     "Rejects in a row -> LOST");
   v.number("recovery.timeout", c.recovery.timeout, 0.1, 600.0, "RECOVERING timeout [s]");
+  v.boolean("recovery.keep_map", c.recovery.keep_map,
+    "Re-INIT keeps the old map and places the new chain against it (I77)");
+  v.number("recovery.keep_map_inlier_scale", c.recovery.keep_map_inlier_scale, 0.0, 1.0,
+    "Kept-map placement: min inlier share as a fraction of integrity.inlier_min");
+  v.integer("recovery.keep_map_min_scans", c.recovery.keep_map_min_scans, 0, 100000,
+    "Tracked scans after a kept-map re-INIT before the next may keep the map");
   v.number("recovery.gate", c.recovery.gate, 0.01, 100.0, "Recovery coarse gate [m]");
   v.integer("recovery.coarse_iters", c.recovery.coarse_iters, 1, 200, "Recovery coarse iters");
   v.number("recovery.max_bridge", c.recovery.max_bridge, 0.1, 600.0,
